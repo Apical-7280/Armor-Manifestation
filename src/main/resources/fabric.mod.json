@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "armor_echo",
+  "name": "甲胄回响 · 替身使者",
+  "version": "0.1.0+1.20.1",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "dev.echo.Echo"
+    ],
+    "client": [
+      "dev.echo.EchoClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.17.3",
+    "minecraft": "1.20.1",
+    "java": ">=17",
+    "fabric-api": ">=0.92.12"
+  }
+}

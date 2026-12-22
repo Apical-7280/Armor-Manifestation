@@ -1,0 +1,175 @@
+package dev.echo;
+
+import java.util.*;
+import net.minecraft.entity.*;
+import net.minecraft.entity.effect.*;
+import net.minecraft.entity.mob.*;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.entity.projectile.PersistentProjectileEntity;
+import net.minecraft.particle.*;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.SoundEvents;
+import net.minecraft.util.math.Vec3d;
+import org.joml.Vector3f;
+
+final class Combat {
+    static boolean enemy(ServerPlayerEntity p,LivingEntity m,double r) {
+        if(!(m instanceof MobEntity mob) || !(mob instanceof Monster) || !m.isAlive()
+            || p.isTeammate(m) || p.squaredDistanceTo(m)>r*r || !p.canSee(m)) return false;
+        if(mob instanceof Angerable || mob instanceof PiglinEntity || mob instanceof SpiderEntity)
+            return mob.getTarget() instanceof PlayerEntity;
+        return true;
+    }
+    static DustParticleEffect dust(Aspect a) {
+        return new DustParticleEffect(new Vector3f((a.light>>16)/255f,(a.light>>8&255)/255f,(a.light&255)/255f),1.15f);
+    }
+    static void ring(ServerPlayerEntity p,Aspect a,double radius) {
+        var d=dust(a);
+        for(int i=0;i<36;i++) {
+            double t=i*Math.PI/18;
+            p.getServerWorld().spawnParticles(d,p.getX()+radius*Math.cos(t),p.getY()+.22,p.getZ()+radius*Math.sin(t),1,0,.06,0,0);
+        }
+    }
+    static void beam(ServerWorld w,Vec3d from,Vec3d to,Aspect a) {
+        int n=Math.min(32,(int)(from.distanceTo(to)*3)+1);
+        var d=dust(a);
+        for(int i=1;i<=n;i++) {
+            Vec3d v=from.lerp(to,(double)i/n);
+            w.spawnParticles(d,v.x,v.y,v.z,1,.025,.025,.025,0);
+        }
+    }
+    static boolean hit(ServerPlayerEntity p,LivingEntity m,Aspect a,float damage) {
+        var w=p.getServerWorld();
+        Vec3d point=m.getBoundingBox().getCenter();
+        if(a.range>6) beam(w,p.getPos().add(0,1.65,0).add(p.getRotationVec(1).rotateY(-1.57f).multiply(.65)),point,a);
+        w.spawnParticles(dust(a),point.x,point.y,point.z,10,.25,.28,.25,.05);
+        return m.damage(p.getDamageSources().playerAttack(p),damage);
+    }
+    static void buff(LivingEntity m,StatusEffect effect,int ticks,int level) {
+        m.addStatusEffect(new StatusEffectInstance(effect,ticks,level,false,false,true));
+    }
+    static void push(ServerPlayerEntity p,LivingEntity m,double force,double up) {
+        Vec3d dir=m.getPos().subtract(p.getPos()).normalize().multiply(force);
+        m.addVelocity(dir.x,up,dir.z);
+        m.velocityModified=true;
+    }
+    static double facing(ServerPlayerEntity p, LivingEntity m) {
+        return p.getRotationVec(1).dotProduct(m.getBoundingBox().getCenter().subtract(p.getEyePos()).normalize());
+    }
+    static int cast(ServerPlayerEntity p,Echo e,int slot,boolean auto) {
+        Aspect a=e.type;
+        ServerWorld w=p.getServerWorld();
+        int rank=Aspect.tier(e.xp);
+        double r=slot==0?a.range:switch(a) {
+            case GEM -> slot==1?16:12;
+            case IRON -> slot==1?4:6;
+            case LEAF -> 16;
+            default -> 7;
+        };
+        List<LivingEntity> foes=w.getEntitiesByClass(LivingEntity.class,p.getBoundingBox().expand(r),m->enemy(p,m,r));
+        foes.sort(Comparator.comparingDouble(m->p.squaredDistanceTo(m)));
+        if(slot==0) {
+            if(foes.isEmpty()) return -1;
+            LivingEntity m=auto?foes.get(0):foes.stream()
+                .filter(t->facing(p,t)>.82 || p.squaredDistanceTo(t)<4)
+                .max(Comparator.comparingDouble(t->facing(p,t))).orElse(null);
+            if(m==null) return -1;
+            float damage=(a.power+rank)*(auto?.55f:1f);
+            if(hit(p,m,a,damage) && !auto) {
+                switch(a) {
+                    case LEAF -> {
+                        buff(m,StatusEffects.GLOWING,120,0);
+                        if(rank==2) buff(p,StatusEffects.SPEED,45,0);
+                    }
+                    case CHAIN -> {
+                        push(p,m,-.95,.2);
+                        if(rank==2) buff(m,StatusEffects.SLOWNESS,30,3);
+                    }
+                    case GOLD -> {
+                        buff(m,StatusEffects.WEAKNESS,80,0);
+                        if(rank==2) p.heal(1);
+                    }
+                    case IRON -> {
+                        e.combo=m; e.comboTicks=12;
+                        if(rank==2) buff(p,StatusEffects.RESISTANCE,24,0);
+                    }
+                    case ASH -> {
+                        m.setOnFireFor(3);
+                        if(rank==2) buff(p,StatusEffects.FIRE_RESISTANCE,60,0);
+                    }
+                    case GEM -> {if(rank==2) buff(m,StatusEffects.SLOWNESS,50,1);}
+                }
+            }
+            Echo.sound(p,a.range>6?SoundEvents.BLOCK_AMETHYST_BLOCK_HIT:SoundEvents.ENTITY_IRON_GOLEM_ATTACK,auto?1.3f:1f);
+            return m.getId();
+        }
+        if(slot==1 && a==Aspect.ASH) foes.removeIf(m->facing(p,m)<.45);
+        if(foes.size()>8) foes=foes.subList(0,8);
+        int duration=100+rank*20;
+        if(a==Aspect.GOLD || a==Aspect.LEAF && slot==3) {
+            for(var ally:w.getPlayers(t->t.isAlive() && !t.isSpectator() && p.squaredDistanceTo(t)<=64 &&
+                    (p==t || p.getScoreboardTeam()==null || p.isTeammate(t)))) {
+                if(a==Aspect.LEAF) {
+                    buff(ally,StatusEffects.REGENERATION,duration+60,0);
+                    buff(ally,StatusEffects.SPEED,duration+60,1);
+                } else if(slot==1) {
+                    buff(ally,StatusEffects.HASTE,duration+60,1);
+                    buff(ally,StatusEffects.SPEED,duration+60,0);
+                } else if(slot==2) buff(ally,StatusEffects.ABSORPTION,duration+60,1);
+                else {ally.heal(7+rank); buff(ally,StatusEffects.RESISTANCE,duration,0);}
+            }
+        } else if(a==Aspect.LEAF) {
+            if(slot==1) {
+                Vec3d v=p.getRotationVec(1);
+                p.addVelocity(v.x*1.15,.35,v.z*1.15);
+                p.velocityModified=true;
+                buff(p,StatusEffects.SLOW_FALLING,45,0);
+            } else {
+                buff(p,StatusEffects.NIGHT_VISION,360+rank*60,0);
+                for(var m:foes) buff(m,StatusEffects.GLOWING,160,0);
+            }
+        } else if(slot==2 && a!=Aspect.CHAIN) {
+            if(a==Aspect.GEM) {
+                for(var arrow:w.getEntitiesByClass(PersistentProjectileEntity.class,p.getBoundingBox().expand(6),
+                        t->t.getOwner() instanceof Monster && t.getVelocity().lengthSquared()>.01)) arrow.discard();
+                buff(p,StatusEffects.RESISTANCE,60+rank*15,1);
+            } else {
+                buff(p,StatusEffects.RESISTANCE,duration,a==Aspect.IRON?1:0);
+                if(a==Aspect.IRON) buff(p,StatusEffects.ABSORPTION,duration,0);
+                else buff(p,StatusEffects.FIRE_RESISTANCE,duration+120,0);
+            }
+        } else {
+            if(foes.isEmpty()) return -1;
+            boolean ult=slot==3;
+            int count=0;
+            for(var m:foes) {
+                switch(a) {
+                    case CHAIN -> {
+                        if(ult || slot==1) buff(m,StatusEffects.SLOWNESS,ult?100:55,5);
+                        if(ult || slot==2) buff(m,StatusEffects.WEAKNESS,100,1);
+                        if(slot==2) push(p,m,.8,.16);
+                        if(ult) hit(p,m,a,6+rank);
+                        beam(w,p.getPos().add(0,1,0),m.getBoundingBox().getCenter(),a);
+                    }
+                    case IRON -> {
+                        if(hit(p,m,a,(ult?11:5)+rank)) push(p,m,ult?.7:.4,ult?.63:.36);
+                    }
+                    case ASH -> {
+                        if(hit(p,m,a,(ult?9:5)+rank)) m.setOnFireFor(ult?5:3);
+                    }
+                    case GEM -> {
+                        if(!ult && ++count>3) break;
+                        hit(p,m,a,(ult?10:5)+rank);
+                        if(ult) beam(w,m.getPos().add(0,5,0),m.getPos(),a);
+                    }
+                    default -> throw new IllegalStateException();
+                }
+            }
+        }
+        ring(p,a,slot==3?3:1.65);
+        Echo.sound(p,slot==3?SoundEvents.BLOCK_RESPAWN_ANCHOR_CHARGE:
+            a==Aspect.IRON?SoundEvents.BLOCK_ANVIL_LAND:SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME,slot==3?.7f:1.2f);
+        return 0;
+    }
+}

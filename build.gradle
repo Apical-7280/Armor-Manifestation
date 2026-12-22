@@ -1,0 +1,24 @@
+plugins { id 'fabric-loom' version '1.14.10' }
+version = '0.1.0+1.20.1'
+group = 'dev.echo'
+dependencies {
+    minecraft 'com.mojang:minecraft:1.20.1'
+    mappings 'net.fabricmc:yarn:1.20.1+build.10:v2'
+    modImplementation 'net.fabricmc:fabric-loader:0.17.3'
+    modImplementation 'net.fabricmc.fabric-api:fabric-api:0.92.12+1.20.1'
+}
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+}
+java { withSourcesJar() }
+
+if (project.hasProperty('smoke')) {
+    sourceSets.main.java.srcDir 'src/smoke/java'
+    processResources {
+        inputs.property 'smoke', true
+        filesMatching('fabric.mod.json') {
+            filter { line -> line.replace('"dev.echo.EchoClient"', '"dev.echo.EchoClient", "dev.echo.Smoke"') }
+        }
+    }
+}

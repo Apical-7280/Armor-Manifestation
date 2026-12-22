@@ -1,5 +1,5 @@
 plugins { id 'fabric-loom' version '1.14.10' }
-version = '0.2.0+1.20.1'
+version = '0.3.0+1.20.1'
 group = 'dev.echo'
 dependencies {
     minecraft 'com.mojang:minecraft:1.20.1'
@@ -23,3 +23,13 @@ if (project.hasProperty('smoke')) {
     }
 }
 
+
+
+if (!project.hasProperty('smoke')) {
+    tasks.register('releaseJar', Sync) {
+        group = 'build'
+        description = 'Stage only the remapped playable mod for GitHub Releases.'
+        from(tasks.named('remapJar').flatMap { it.archiveFile })
+        into(layout.buildDirectory.dir('release'))
+    }
+}

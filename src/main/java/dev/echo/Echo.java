@@ -19,6 +19,7 @@ public final class Echo implements ModInitializer {
     int xp, sp=100, nextAuto, lastInput=-1, comboTicks, summonDelay;
     final int[] cd=new int[4];
     LivingEntity combo;
+    int[] marks=new int[0];
     static final int SLAM=10, FALL=22;
     int windup, recovery;
     boolean falling;
@@ -169,6 +170,7 @@ public final class Echo implements ModInitializer {
           .writeByte(xp).writeByte(sp).writeByte(animation).writeInt(target);
         for(int delay:cd) b.writeShort(delay);
         if(animation>=5) b.writeDouble(p.getX()).writeDouble(p.getY()).writeDouble(p.getZ());
+        if(animation>=1 && animation<=3 && type!=Aspect.IRON) b.writeIntArray(marks);
         ServerPlayNetworking.send(to,STATE,b);
     }
 }

@@ -43,49 +43,106 @@ public class Smoke implements ClientModInitializer {
                 c.options.setPerspective(Perspective.THIRD_PERSON_FRONT);
                 c.player.setYaw(0); c.player.setPitch(0);
             }
-            if(n==7) s.execute(()->{
+            if(n==7) {
+                c.options.hudHidden=true;
+                s.execute(()->{
+                    s.getGameRules().get(GameRules.DO_MOB_SPAWNING).set(false,s);
+                    s.getGameRules().get(GameRules.DO_DAYLIGHT_CYCLE).set(false,s);
+                    s.getGameRules().get(GameRules.DO_MOB_LOOT).set(false,s);
+                    s.getOverworld().setTimeOfDay(11900);
+                    for(var mob:s.getOverworld().iterateEntities()) if(mob instanceof net.minecraft.entity.mob.MobEntity) mob.discard();
+                });
+            }
+            if(n<15) return;
+            int i=(n-15)/201, t=(n-15)%201;
+            if(i>=5) {System.out.println("FIVE DONE");c.scheduleStop();return;}
+            Aspect a=new Aspect[]{Aspect.LEAF,Aspect.CHAIN,Aspect.GOLD,Aspect.GEM,Aspect.ASH}[i];
+            if(t==0) {
+                c.setCameraEntity(c.player);
+                c.options.setPerspective(Perspective.THIRD_PERSON_FRONT);
+                c.player.setYaw(0);c.player.setPitch(0);
+                s.execute(()->{
+                    var p=s.getPlayerManager().getPlayerList().get(0);
+                    if(Echo.session(p).type!=null) throw new AssertionError("still active");
+                    for(var mob:mobs) mob.discard();
+                    mobs.clear();
+                    p.clearStatusEffects();
+                    equip(p,a);
+                    Mastery.get(p).train(p,a,30);
+                    var e=Echo.session(p);e.sp=100;java.util.Arrays.fill(e.cd,0);
+                });
+            }
+            if(t==9) send(0);
+            if(t==30 && (EchoClient.views.get(c.player.getId())==null || EchoClient.views.get(c.player.getId()).a!=a))
+                throw new AssertionError("no spirit "+a);
+            if(t==35 || t==76 || t==142) s.execute(()->{
                 var p=s.getPlayerManager().getPlayerList().get(0);
-                equip(p,Aspect.IRON);
-                s.getGameRules().get(GameRules.DO_MOB_SPAWNING).set(false,s);
-                Mastery.get(p).train(p,Aspect.IRON,30);
+                for(var mob:mobs) mob.discard();
+                mobs.clear();
+                int count=(a==Aspect.GOLD || a==Aspect.LEAF) && t>35?0:t==35?1:3;
+                for(int j=0;j<count;j++) {
+                    var mob=new ZombieEntity(p.getWorld());
+                    mob.setAiDisabled(true);
+                    mob.setPosition(p.getX()+(j==0?0:j==1?-2.5:2.5),p.getY(),p.getZ()+4+j*.4);
+                    mob.setYaw(180);
+                    mob.equipStack(EquipmentSlot.HEAD,new ItemStack(Items.IRON_HELMET));
+                    p.getWorld().spawnEntity(mob);mobs.add(mob);
+                }
             });
-            if(n==12) c.options.hudHidden=true;
-            if(n==16) send(0);
-            if(n==42 || n==76 || n==115 || n==152) s.execute(()->{
+            if(t==37) c.options.setPerspective(Perspective.FIRST_PERSON);
+            if(t==41 || t==82 || t==116 || t==152) send(t==41?2:t==82?3:t==116?4:5);
+            if(t==60) {
+                c.options.setPerspective(Perspective.THIRD_PERSON_FRONT);
+                if(a!=Aspect.LEAF && a!=Aspect.GOLD) {
+                    camera=new net.minecraft.entity.decoration.ArmorStandEntity(c.world,0,0,0);
+                    camera.refreshPositionAndAngles(c.player.getX()+2.45,c.player.getY()+.92,c.player.getZ()+4.35,138,21);
+                    camera.prevYaw=138; camera.prevPitch=21;
+                    camera.setHeadYaw(138);
+                    ((LivingEntity)camera).prevHeadYaw=138;
+                    camera.prevX=camera.lastRenderX=camera.getX();
+                    camera.prevY=camera.lastRenderY=camera.getY();
+                    camera.prevZ=camera.lastRenderZ=camera.getZ();
+                    c.options.setPerspective(Perspective.THIRD_PERSON_BACK);
+                    c.setCameraEntity(camera);
+                }
+            }
+            if(t==65) s.execute(()->{
+                if(mobs.get(0).getHealth()>=20) throw new AssertionError("missed "+a);
+            });
+            if(t==90) {
+                var cam=c.gameRenderer.getCamera();
+                System.out.println("VIEW "+cam.getPos()+" "+cam.getYaw()+" "+cam.getPitch()+" player "+c.player.getPos());
+            }
+            if(t==103 && a!=Aspect.CHAIN) {
+                s.execute(()->{
+                    for(var mob:mobs) mob.discard();
+                    if(a==Aspect.LEAF) {
+                        var p=s.getPlayerManager().getPlayerList().get(0);
+                        for(int j=0;j<2;j++) {
+                            var mob=new ZombieEntity(p.getWorld());
+                            mob.setAiDisabled(true);
+                            mob.setPosition(p.getX()+3+j*2,p.getY(),p.getZ()-4);
+                            mob.equipStack(EquipmentSlot.HEAD,new ItemStack(Items.IRON_HELMET));
+                            p.getWorld().spawnEntity(mob);mobs.add(mob);
+                        }
+                    }
+                });
+                c.setCameraEntity(c.player);
+                c.options.setPerspective(Perspective.THIRD_PERSON_FRONT);
+            }
+            if(t==141 && a!=Aspect.LEAF && a!=Aspect.GOLD) {
+                c.options.setPerspective(Perspective.THIRD_PERSON_BACK);c.setCameraEntity(camera);
+            }
+            if(t==192) s.execute(()->{
                 var p=s.getPlayerManager().getPlayerList().get(0);
-                if(zombie!=null) zombie.discard();
-                zombie=new ZombieEntity(p.getWorld());
-                zombie.setAiDisabled(true);
-                zombie.setPosition(p.getX(),p.getY(),p.getZ()+(n<100?2.7:-2));
-                zombie.equipStack(EquipmentSlot.HEAD,new ItemStack(Items.IRON_HELMET));
-                p.getWorld().spawnEntity(zombie);
-                Echo.session(p).sp=100;
-            });
-            if(n==45) c.options.setPerspective(Perspective.FIRST_PERSON);
-            if(n==49 || n==83) send(2);
-            if(n==70) c.options.setPerspective(Perspective.THIRD_PERSON_BACK);
-            if(n==104) c.options.setPerspective(Perspective.THIRD_PERSON_FRONT);
-            if(n==105) send(4);
-            if(n==120) send(3);
-            if(n==157) send(5);
-            if(n==126 || n==171 || n==138 || n==187) s.execute(()->{
-                System.out.println("IRON tick "+n+" HP "+zombie.getHealth());
-                if((n==126 || n==171)!=(zombie.getHealth()==20)) throw new AssertionError("impact timing");
-            });
-            if(n>=13 && n<=197)
-                ScreenshotRecorder.saveScreenshot(c.runDirectory,"steel-"+n+".png",c.getFramebuffer(),System.out::println);
-            if(n==198) s.execute(()->{
-                var p=s.getPlayerManager().getPlayerList().get(0);
-                System.out.println("IRON XP "+Echo.session(p).xp);
+                var e=Echo.session(p);
+                System.out.println("FIVE "+a+" XP "+e.xp);
+                if(e.xp!=40) throw new AssertionError("skill failed "+a);
                 p.equipStack(EquipmentSlot.HEAD,ItemStack.EMPTY);
             });
-            if(n==211) {
-                if(EchoClient.views.containsKey(c.player.getId())) throw new AssertionError("Dismissal failed");
-                System.out.println("IRON DONE");
-                c.scheduleStop();
-            }
+            if(t>=5 && t<=190) ScreenshotRecorder.saveScreenshot(c.runDirectory,"final-"+i+"-"+t+".png",c.getFramebuffer(),msg->{});
         });
     }
+    final java.util.List<ZombieEntity> mobs=new java.util.ArrayList<>();
+    Entity camera;
 }
-
-

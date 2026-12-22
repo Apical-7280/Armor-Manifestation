@@ -5,3 +5,10 @@ run/
 *.log
 *.iml
 
+
+# Local recordings, installation bundles and historical source snapshots
+/release/
+/release-*/
+/dist/
+*.zip
+*.mp4

@@ -28,6 +28,7 @@ public final class EchoClient implements ClientModInitializer {
         int impactStart;
         boolean ultimate;
         int[] cd;
+        int[] marks=new int[0];
     }
     @Override public void onInitializeClient() {
         int[] codes={GLFW.GLFW_KEY_R,GLFW.GLFW_KEY_G,GLFW.GLFW_KEY_Z,GLFW.GLFW_KEY_X,
@@ -40,6 +41,7 @@ public final class EchoClient implements ClientModInitializer {
             int xp=b.readByte(),sp=b.readByte(),action=b.readByte(),target=b.readInt();
             int[] cd={b.readShort(),b.readShort(),b.readShort(),b.readShort()};
             Vec3d origin=action>=5?new Vec3d(b.readDouble(),b.readDouble(),b.readDouble()):null;
+            int[] marks=b.isReadable()?b.readIntArray(8):new int[0];
             client.execute(()->{
                 if(type<0) {views.remove(id);return;}
                 View v=views.computeIfAbsent(id,k->new View());
@@ -48,7 +50,7 @@ public final class EchoClient implements ClientModInitializer {
                     v.impact=origin; v.impactStart=clock; v.ultimate=action==6;
                     v.action=v.ultimate?3:1;
                     v.start=clock-(v.ultimate?Echo.FALL:Echo.SLAM);
-                } else if(action>=0) {v.action=action; v.start=clock; v.target=target;}
+                } else if(action>=0) {v.action=action; v.start=clock; v.target=target; v.marks=marks;}
             });
         });
         ClientPlayConnectionEvents.DISCONNECT.register((h,c)->views.clear());
@@ -78,15 +80,11 @@ public final class EchoClient implements ClientModInitializer {
                 if(pos.lengthSquared()>64*64) continue;
                 if(v.a==Aspect.IRON) {
                     new IronSpirit(ctx).render(p,pos,v,clock+ctx.tickDelta(),
-                        p==client.player && client.options.getPerspective().isFirstPerson());
+                        p==client.getCameraEntity() && client.options.getPerspective().isFirstPerson());
                     continue;
                 }
-                Spirit.pulse(ctx,pos,v,clock+ctx.tickDelta()-v.start);
-                if(p==client.player && client.options.getPerspective().isFirstPerson()) {
-                    Spirit.fists(ctx,v,clock+ctx.tickDelta()-v.start);
-                    continue;
-                }
-                Spirit.draw(ctx,p,pos,v,clock+ctx.tickDelta());
+                new Manifest(ctx).draw(p,pos,v,clock+ctx.tickDelta(),
+                    p==client.getCameraEntity() && client.options.getPerspective().isFirstPerson());
             }
         });
     }

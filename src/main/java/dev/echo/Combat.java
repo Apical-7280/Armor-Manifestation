@@ -123,7 +123,9 @@ final class Combat {
             return m.getId();
         }
         if(slot==1 && a==Aspect.ASH) foes.removeIf(m->facing(p,m)<.45);
-        if(foes.size()>8) foes=foes.subList(0,8);
+        int limit=a==Aspect.GEM && slot==1?3:8;
+        if(foes.size()>limit) foes=foes.subList(0,limit);
+        e.marks=foes.stream().mapToInt(Entity::getId).toArray();
         int duration=100+rank*20;
         if(a==Aspect.GOLD || a==Aspect.LEAF && slot==3) {
             for(var ally:w.getPlayers(t->t.isAlive() && !t.isSpectator() && p.squaredDistanceTo(t)<=64 &&
@@ -160,7 +162,6 @@ final class Combat {
         } else {
             if(foes.isEmpty()) return -1;
             boolean ult=slot==3;
-            int count=0;
             for(var m:foes) {
                 switch(a) {
                     case CHAIN -> {
@@ -177,7 +178,6 @@ final class Combat {
                         if(hit(p,m,a,(ult?9:5)+rank)) m.setOnFireFor(ult?5:3);
                     }
                     case GEM -> {
-                        if(!ult && ++count>3) break;
                         hit(p,m,a,(ult?10:5)+rank);
                         if(ult) beam(w,m.getPos().add(0,5,0),m.getPos(),a);
                     }
@@ -187,8 +187,15 @@ final class Combat {
         }
         if(a==Aspect.IRON && slot!=2) return 0;
         ring(p,a,slot==3?3:1.65);
-        Echo.sound(p,slot==3?SoundEvents.BLOCK_RESPAWN_ANCHOR_CHARGE:
-            a==Aspect.IRON?SoundEvents.BLOCK_ANVIL_LAND:SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME,slot==3?.7f:1.2f);
+        Echo.sound(p,switch(a) {
+            case LEAF -> slot==3?SoundEvents.BLOCK_AZALEA_LEAVES_PLACE:SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP;
+            case CHAIN -> SoundEvents.BLOCK_CHAIN_PLACE;
+            case GOLD -> SoundEvents.BLOCK_BELL_USE;
+            case GEM -> SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME;
+            case ASH -> SoundEvents.ENTITY_BLAZE_SHOOT;
+            case IRON -> SoundEvents.BLOCK_ANVIL_LAND;
+        },slot==3?.72f:1.2f);
+        if(slot==3) Echo.sound(p,SoundEvents.BLOCK_RESPAWN_ANCHOR_CHARGE,.7f);
         return 0;
     }
 }

@@ -16,7 +16,7 @@ enum Aspect {
     GEM(ArmorMaterials.DIAMOND, "永恒棱镜", 0x64f6ff, 0x219ec8, 22, 6,
         "光针 · 远程狙击","折射 · 连锁三目标","镜盾 · 清除附近敌箭","万华 · 多目标光束"),
     ASH(ArmorMaterials.NETHERITE, "熔毁君主", 0xff5346, 0x68506e, 6, 6,
-        "烬拳 · 点燃单体","熔痕 · 正面扇形灼烧","炉心 · 防火与抗性","红莲 · 烈火震荡");
+        "烬斩 · 点燃单体","熔痕 · 正面扇形灼烧","炉心 · 防火与抗性","红莲 · 烈火震荡");
 
     final ArmorMaterial material;
     final String name;

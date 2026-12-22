@@ -19,6 +19,10 @@ public final class Echo implements ModInitializer {
     int xp, sp=100, nextAuto, lastInput=-1, comboTicks, summonDelay;
     final int[] cd=new int[4];
     LivingEntity combo;
+    static final int SLAM=10, FALL=22;
+    int windup, recovery;
+    boolean falling;
+    net.minecraft.server.world.ServerWorld castWorld;
 
     @Override public void onInitialize() {
         ServerPlayNetworking.registerGlobalReceiver(INPUT,(server,p,handler,b,reply)->{
@@ -49,6 +53,8 @@ public final class Echo implements ModInitializer {
         type=null;
         auto=false;
         combo=null;
+        windup=recovery=0;
+        castWorld=null;
         sync(p,-1,0);
     }
     boolean valid(ServerPlayerEntity p) {
@@ -81,12 +87,27 @@ public final class Echo implements ModInitializer {
             return;
         }
         int slot=key-2;
+        if(windup>0 || recovery>0) {say(p,"钢铁意志 · 招式进行中");return;}
         if(cd[slot]>0) {say(p,"冷却中 · "+((cd[slot]+19)/20)+" 秒"); return;}
         if(sp<Aspect.COST[slot]) {say(p,"精神力不足");return;}
-        int target=Combat.cast(p,this,slot,false);
+        boolean heavy=type==Aspect.IRON && (slot==1 || slot==3);
+        int target=heavy?0:Combat.cast(p,this,slot,false);
         if(target<0) {say(p,"射程内没有合适的敌人");return;}
         sp-=Aspect.COST[slot];
         cd[slot]=Aspect.DELAY[slot]*(100-Aspect.tier(xp)*8)/100;
+        if(heavy) {
+            falling=slot==3;
+            windup=falling?FALL:SLAM;
+            castWorld=p.getServerWorld();
+            sound(p,falling?SoundEvents.BLOCK_RESPAWN_ANCHOR_CHARGE:SoundEvents.ITEM_ARMOR_EQUIP_IRON,.65f);
+            sync(p,slot,0);
+            return;
+        }
+        if(type==Aspect.IRON) recovery=slot==0?13:9;
+        train(p,slot);
+        sync(p,slot,target);
+    }
+    void train(ServerPlayerEntity p,int slot) {
         int old=Aspect.tier(xp);
         xp=Mastery.get(p).train(p,type,slot+1);
         if(Aspect.tier(xp)>old) {
@@ -94,7 +115,6 @@ public final class Echo implements ModInitializer {
             say(p,type.name+" 进化 · "+Aspect.progress(xp));
             Combat.ring(p,type,2);
         }
-        sync(p,slot,target);
     }
     void tick(ServerPlayerEntity p) {
         for(int i=0;i<4;i++) if(cd[i]>0) cd[i]--;
@@ -103,6 +123,22 @@ public final class Echo implements ModInitializer {
         if(p.age%4==0 && sp<100) sp++;
         if(type==null) return;
         if(!valid(p)) {dismiss(p);return;}
+        if(recovery>0) recovery--;
+        if(windup>0) {
+            if(p.getServerWorld()!=castWorld) {dismiss(p);return;}
+            if(falling && windup==7) sound(p,SoundEvents.ENTITY_FIREWORK_ROCKET_LAUNCH,.65f);
+            if(--windup==0) {
+                int slot=falling?3:1;
+                if(Combat.cast(p,this,slot,false)>=0) train(p,slot);
+                Combat.impact(p,falling);
+                recovery=falling?9:6;
+                castWorld=null;
+                sync(p,falling?6:5,0);
+                return;
+            }
+        }
+        if(combo!=null && (comboTicks==9 || comboTicks==6 || comboTicks==3))
+            sound(p,SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP,1.55f);
         if(combo!=null && --comboTicks<=0) {
             if(combo.getWorld()==p.getWorld() && Combat.enemy(p,combo,6)) {
                 Combat.hit(p,combo,type,4+Aspect.tier(xp));
@@ -110,7 +146,7 @@ public final class Echo implements ModInitializer {
             }
             combo=null;
         }
-        if(auto && nextAuto==0 && p.age%5==0 && combo==null && cd[0]<18) {
+        if(auto && windup==0 && recovery==0 && nextAuto==0 && p.age%5==0 && combo==null && cd[0]<18) {
             int id=Combat.cast(p,this,0,true);
             if(id>0) {
                 nextAuto=48;
@@ -132,6 +168,7 @@ public final class Echo implements ModInitializer {
         b.writeInt(p.getId()).writeByte(type==null?-1:type.ordinal()).writeBoolean(auto)
           .writeByte(xp).writeByte(sp).writeByte(animation).writeInt(target);
         for(int delay:cd) b.writeShort(delay);
+        if(animation>=5) b.writeDouble(p.getX()).writeDouble(p.getY()).writeDouble(p.getZ());
         ServerPlayNetworking.send(to,STATE,b);
     }
 }

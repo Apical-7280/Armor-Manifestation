@@ -14,6 +14,24 @@ import net.minecraft.util.math.Vec3d;
 import org.joml.Vector3f;
 
 final class Combat {
+    static void impact(ServerPlayerEntity p,boolean ultimate) {
+        var w=p.getServerWorld();
+        Echo.sound(p,SoundEvents.BLOCK_ANVIL_LAND,ultimate?.55f:.78f);
+        Echo.sound(p,ultimate?SoundEvents.ENTITY_GENERIC_EXPLODE:SoundEvents.ENTITY_IRON_GOLEM_ATTACK,.72f);
+        int count=ultimate?32:18;
+        for(int i=0;i<count;i++) {
+            double angle=i*2*Math.PI/count;
+            double r=.85+(i%4)*.44;
+            double dx=Math.cos(angle),dz=Math.sin(angle);
+            double x=p.getX()+r*dx,z=p.getZ()+r*dz;
+            var block=net.minecraft.util.math.BlockPos.ofFloored(x,p.getY()-.15,z);
+            var state=w.getBlockState(block);
+            if(!state.isOpaque()) continue;
+            var chip=new BlockStateParticleEffect(ParticleTypes.BLOCK,state);
+            w.spawnParticles(chip,x,p.getY()+.12,z,ultimate?8:5,.15,.17,.15,.24);
+            w.spawnParticles(ParticleTypes.CRIT,x,p.getY()+.18,z,0,dx,.6,dz,.38);
+        }
+    }
     static boolean enemy(ServerPlayerEntity p,LivingEntity m,double r) {
         if(!(m instanceof MobEntity mob) || !(mob instanceof Monster) || !m.isAlive()
             || p.isTeammate(m) || p.squaredDistanceTo(m)>r*r || !p.canSee(m)) return false;
@@ -167,6 +185,7 @@ final class Combat {
                 }
             }
         }
+        if(a==Aspect.IRON && slot!=2) return 0;
         ring(p,a,slot==3?3:1.65);
         Echo.sound(p,slot==3?SoundEvents.BLOCK_RESPAWN_ANCHOR_CHARGE:
             a==Aspect.IRON?SoundEvents.BLOCK_ANVIL_LAND:SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME,slot==3?.7f:1.2f);

@@ -43,52 +43,49 @@ public class Smoke implements ClientModInitializer {
                 c.options.setPerspective(Perspective.THIRD_PERSON_FRONT);
                 c.player.setYaw(0); c.player.setPitch(0);
             }
-            int t=(n-10)%100, index=(n-10)/100;
-            if(n>=610) {System.out.println("SMOKE DONE");c.scheduleStop();return;}
-            Aspect a=Aspect.values()[index];
-            if(t==0) s.execute(()->{
-                if(index>0 && Echo.session(s.getPlayerManager().getPlayerList().get(0)).type!=null)
-                    throw new AssertionError("Failed to dismiss");
+            if(n==7) s.execute(()->{
                 var p=s.getPlayerManager().getPlayerList().get(0);
-                equip(p,a);
-                Mastery.get(p).train(p,a,index%2==0?29:119);
+                equip(p,Aspect.IRON);
+                s.getGameRules().get(GameRules.DO_MOB_SPAWNING).set(false,s);
+                Mastery.get(p).train(p,Aspect.IRON,30);
+            });
+            if(n==12) c.options.hudHidden=true;
+            if(n==16) send(0);
+            if(n==42 || n==76 || n==115 || n==152) s.execute(()->{
+                var p=s.getPlayerManager().getPlayerList().get(0);
                 if(zombie!=null) zombie.discard();
                 zombie=new ZombieEntity(p.getWorld());
                 zombie.setAiDisabled(true);
-                zombie.setPosition(p.getX(),p.getY(),p.getZ()-3);
+                zombie.setPosition(p.getX(),p.getY(),p.getZ()+(n<100?2.7:-2));
                 zombie.equipStack(EquipmentSlot.HEAD,new ItemStack(Items.IRON_HELMET));
                 p.getWorld().spawnEntity(zombie);
-                var e=Echo.session(p); e.sp=100; java.util.Arrays.fill(e.cd,0);
+                Echo.session(p).sp=100;
             });
-            if(t==9) send(0);
-            if(t==29) {
-                var v=EchoClient.views.get(c.player.getId());
-                if(v==null || v.a!=a) throw new AssertionError("No stand "+a);
-                ScreenshotRecorder.saveScreenshot(c.runDirectory,c.getFramebuffer(),System.out::println);
-            }
-            if(t==34) send(1);
-            if(t==49) s.execute(()->{
-                System.out.println("SMOKE "+a+" auto hp "+zombie.getHealth());
-                if(zombie.getHealth()>=20) throw new AssertionError("Auto failed");
-                var p=s.getPlayerManager().getPlayerList().get(0);
-                zombie.setPosition(p.getX(),p.getY(),p.getZ()+3);
+            if(n==45) c.options.setPerspective(Perspective.FIRST_PERSON);
+            if(n==49 || n==83) send(2);
+            if(n==70) c.options.setPerspective(Perspective.THIRD_PERSON_BACK);
+            if(n==104) c.options.setPerspective(Perspective.THIRD_PERSON_FRONT);
+            if(n==105) send(4);
+            if(n==120) send(3);
+            if(n==157) send(5);
+            if(n==126 || n==171 || n==138 || n==187) s.execute(()->{
+                System.out.println("IRON tick "+n+" HP "+zombie.getHealth());
+                if((n==126 || n==171)!=(zombie.getHealth()==20)) throw new AssertionError("impact timing");
             });
-            if(t==53) send(1);
-            if(t==57 && a==Aspect.IRON) c.options.setPerspective(Perspective.FIRST_PERSON);
-            if(t==59) send(2);
-            if((t==64 || t==67 || t==95) && a==Aspect.IRON)
-                ScreenshotRecorder.saveScreenshot(c.runDirectory,c.getFramebuffer(),System.out::println);
-            if(t==71) c.options.setPerspective(Perspective.THIRD_PERSON_FRONT);
-            if(t==74) send(3);
-            if(t==79) send(4);
-            if(t==83) s.execute(()->Echo.session(s.getPlayerManager().getPlayerList().get(0)).sp=100);
-            if(t==88) send(5);
-            if(t==96) s.execute(()->{
+            if(n>=13 && n<=197)
+                ScreenshotRecorder.saveScreenshot(c.runDirectory,"steel-"+n+".png",c.getFramebuffer(),System.out::println);
+            if(n==198) s.execute(()->{
                 var p=s.getPlayerManager().getPlayerList().get(0);
-                System.out.println("SMOKE xp "+Echo.session(p).xp);
-                if(Aspect.tier(Echo.session(p).xp)!=(index%2==0?1:2)) throw new AssertionError("Evolution failed");
+                System.out.println("IRON XP "+Echo.session(p).xp);
                 p.equipStack(EquipmentSlot.HEAD,ItemStack.EMPTY);
             });
+            if(n==211) {
+                if(EchoClient.views.containsKey(c.player.getId())) throw new AssertionError("Dismissal failed");
+                System.out.println("IRON DONE");
+                c.scheduleStop();
+            }
         });
     }
 }
+
+

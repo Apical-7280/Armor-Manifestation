@@ -24,6 +24,9 @@ public final class EchoClient implements ClientModInitializer {
         Aspect a;
         int xp,sp,last,action=4,start,target;
         boolean auto;
+        Vec3d impact;
+        int impactStart;
+        boolean ultimate;
         int[] cd;
     }
     @Override public void onInitializeClient() {
@@ -36,11 +39,16 @@ public final class EchoClient implements ClientModInitializer {
             boolean auto=b.readBoolean();
             int xp=b.readByte(),sp=b.readByte(),action=b.readByte(),target=b.readInt();
             int[] cd={b.readShort(),b.readShort(),b.readShort(),b.readShort()};
+            Vec3d origin=action>=5?new Vec3d(b.readDouble(),b.readDouble(),b.readDouble()):null;
             client.execute(()->{
                 if(type<0) {views.remove(id);return;}
                 View v=views.computeIfAbsent(id,k->new View());
                 v.a=Aspect.values()[type]; v.auto=auto; v.xp=xp; v.sp=sp; v.cd=cd; v.last=clock;
-                if(action>=0) {v.action=action; v.start=clock; v.target=target;}
+                if(origin!=null) {
+                    v.impact=origin; v.impactStart=clock; v.ultimate=action==6;
+                    v.action=v.ultimate?3:1;
+                    v.start=clock-(v.ultimate?Echo.FALL:Echo.SLAM);
+                } else if(action>=0) {v.action=action; v.start=clock; v.target=target;}
             });
         });
         ClientPlayConnectionEvents.DISCONNECT.register((h,c)->views.clear());
@@ -68,6 +76,11 @@ public final class EchoClient implements ClientModInitializer {
                 if(v==null || p.isInvisibleTo(client.player) || p.isSpectator()) continue;
                 Vec3d pos=p.getLerpedPos(ctx.tickDelta()).subtract(ctx.camera().getPos());
                 if(pos.lengthSquared()>64*64) continue;
+                if(v.a==Aspect.IRON) {
+                    new IronSpirit(ctx).render(p,pos,v,clock+ctx.tickDelta(),
+                        p==client.player && client.options.getPerspective().isFirstPerson());
+                    continue;
+                }
                 Spirit.pulse(ctx,pos,v,clock+ctx.tickDelta()-v.start);
                 if(p==client.player && client.options.getPerspective().isFirstPerson()) {
                     Spirit.fists(ctx,v,clock+ctx.tickDelta()-v.start);

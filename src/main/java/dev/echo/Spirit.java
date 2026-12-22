@@ -11,7 +11,8 @@ import net.minecraft.util.math.*;
 import org.joml.Matrix4f;
 
 // Each joint has its own local frame. Coordinates are in sixteenths of a block.
-final class Spirit {
+class Spirit {
+    int alpha=244;
     static Identifier white;
     final MatrixStack m;
     final VertexConsumer out;
@@ -32,7 +33,7 @@ final class Spirit {
         for(int f=0;f<6;f++) {
             int k=SHADE[f];
             for(int n:FACES[f]) out.vertex(mat,x+((n&1)-.5f)*w,y+((n>>1&1)-.5f)*h,z+((n>>2)-.5f)*d)
-                .color((rgb>>16&255)*k/255,(rgb>>8&255)*k/255,(rgb&255)*k/255,244)
+                .color((rgb>>16&255)*k/255,(rgb>>8&255)*k/255,(rgb&255)*k/255,alpha)
                 .texture(.5f,.5f).overlay(OverlayTexture.DEFAULT_UV).light(LightmapTextureManager.MAX_LIGHT_COORDINATE)
                 .normal(0,1,0).next();
         }

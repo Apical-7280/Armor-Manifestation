@@ -11,7 +11,8 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.server.network.ServerPlayerEntity;
 
 /** The mask is the single source of truth for skill gates, enchantments and trims. */
-record ArmorSet(Aspect aspect,int mask) {
+record ArmorSet(Aspect aspect,int mask,int variant) {
+    ArmorSet(Aspect aspect,int mask) {this(aspect,mask,0);}
     static final ArmorSet EMPTY=new ArmorSet(null,0);
     static final String[] SLOT_NAMES={"头","胸","腿","足"};
     static final int[] PRIORITY={1,2,0,3};
@@ -45,10 +46,20 @@ record ArmorSet(Aspect aspect,int mask) {
     // armor enchantments, trims and passives, including those on a turtle shell.
     static ArmorSet resolve(PlayerEntity p,Aspect preference) {
         if(!p.isAlive() || p.isSpectator()) return EMPTY;
-        if(preference!=null && preference.equipped(p)) return new ArmorSet(preference,0);
+        if(preference!=null) {
+            if(preference.linked()) {
+                var chosen=LinkedEquipment.find(p,preference);
+                if(chosen.allows(0)) return chosen;
+            } else if(preference.equipped(p)) return new ArmorSet(preference,0);
+        }
         ArmorSet armor=worn(p);
         if(armor.allows(0)) return armor;
-        for(Aspect a:Aspect.ALL) if(a.equipped(p)) return new ArmorSet(a,0);
+        for(Aspect a:Aspect.ALL) if(a.special() && a.equipped(p)) return new ArmorSet(a,0);
+        for(Aspect a:LinkedEquipment.ENABLED) {
+            ArmorSet found=LinkedEquipment.find(p,a);
+            if(found.allows(0)) return found;
+            if(armor.aspect()==null && found.aspect()!=null) armor=found;
+        }
         return armor;
     }
     static List<Aspect> candidates(PlayerEntity p) {
@@ -59,12 +70,16 @@ record ArmorSet(Aspect aspect,int mask) {
         return options;
     }
     boolean special() {return aspect!=null && aspect.special();}
+    boolean linked() {return aspect!=null && aspect.linked();}
+    boolean vanillaArmor() {return aspect!=null && aspect.material!=null;}
+    boolean single() {return special() || aspect==Aspect.MACHINE;}
     int pieces() {return special()?1:Integer.bitCount(mask);}
     boolean includes(int slot) {return (mask & 1<<slot)!=0;}
     static int required(int skill) {return REQUIRED[skill];}
-    boolean allows(int skill) {return special() || pieces()>=required(skill);}
+    boolean allows(int skill) {return single() || pieces()>=required(skill);}
     String stage() {
-        if(special()) return "单件显现";
+        if(single()) return "单件显现";
+        if(linked() && pieces()==1) return "尚未共鸣";
         return switch(pieces()) {
             case 1 -> "被动";
             case 2 -> "局部显现";

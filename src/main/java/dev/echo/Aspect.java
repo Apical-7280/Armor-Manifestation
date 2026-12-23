@@ -3,6 +3,7 @@ package dev.echo;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.*;
+import net.minecraft.registry.Registries;
 
 enum Aspect {
     LEAF(ArmorMaterials.LEATHER, "荒野之息", 0x55edab, 0x95603b, 13, 4,
@@ -32,7 +33,13 @@ enum Aspect {
     FATE(Items.TOTEM_OF_UNDYING,null,"不死图腾","命运守卫",0xffe272,0x34ac82,12,3,
         "祈光 · 命中回复自身","续命 · 治疗最危急友方","洗礼 · 群体净化与灭火","预兆 · 濒危自动急救","代偿 · 群疗并耗图腾救队友"),
     WALL(Items.SHIELD,null,"盾牌","坚城",0x8fc7ff,0x596787,6,5,
-        "撞角 · 击退并削弱","盾击 · 震退单体","架势 · 拦截近战并反击","壁垒 · 群体吸收盾","坚城领域 · 友方减伤与截弹");
+        "撞角 · 击退并削弱","盾击 · 震退单体","架势 · 拦截近战并反击","壁垒 · 群体吸收盾","坚城领域 · 友方减伤与截弹"),
+    MACHINE("机械动力","精密构造",0xffd165,0xb66b39,14,5,
+        "棘轮 · 击退敌怪","飞轮 · 旋转齿轮切割","探臂 · 拾取远处掉落物","协作 · 转动曲柄或辅助施工","超频运转 · 多臂环形连击"),
+    GARDEN("植物魔法","苍翠庭园",0x99ffd1,0x387b52,18,4,
+        "花刺 · 缓慢并标记","逐花 · 追踪花瓣","缠根 · 藤蔓束缚","花灵 · 定点持续治疗","世界树的祝福 · 群疗与魔力弹幕"),
+    ENGINE("通用机械","奇点引擎",0x62f7ff,0x3c5370,30,7,
+        "追瞄 · 自动锁定与标记","极光 · 高能激光","脉冲 · 沿视线推进","偏转 · 能量护盾","轨道轰击 · 锁定后垂直打击");
 
     final ArmorMaterial material;
     final Item item;
@@ -50,6 +57,9 @@ enum Aspect {
     Aspect(Item item,EquipmentSlot slot,String equipment,String name,int light,int shell,int range,int power,String basic,String... skills) {
         this(null,item,slot,equipment,name,light,shell,range,power,basic,skills);
     }
+    Aspect(String mod,String name,int light,int shell,int range,int power,String basic,String... skills) {
+        this(null,null,null,mod,name,light,shell,range,power,basic,skills);
+    }
     Aspect(ArmorMaterial material,Item item,EquipmentSlot slot,String equipment,String name,int light,int shell,int range,int power,String basic,String... skills) {
         this.material=material; this.item=item; this.slot=slot; this.equipment=equipment;
         this.name=name; this.light=light; this.shell=shell;
@@ -57,7 +67,9 @@ enum Aspect {
     }
     static final Aspect[] ALL=values();
     boolean special() {return item!=null;}
+    boolean linked() {return material==null && item==null;}
     boolean equipped(PlayerEntity p) {
+        if(linked()) return LinkedEquipment.find(p,this).allows(0);
         if(!special()) return false;
         if(slot==null) return p.getMainHandStack().isOf(item) || p.getOffHandStack().isOf(item);
         ItemStack stack=p.getEquippedStack(slot);
@@ -66,7 +78,10 @@ enum Aspect {
     String location() {return slot==null?"主手或副手":slot==EquipmentSlot.CHEST?"胸部":"头部";}
     static Aspect piece(ItemStack stack,EquipmentSlot slot) {
         if(stack.isEmpty() || !(stack.getItem() instanceof ArmorItem armor) || armor.getSlotType()!=slot) return null;
-        for(Aspect a:ALL) if(!a.special() && armor.getMaterial()==a.material) return a;
+        // Modded wearables can reuse vanilla materials, e.g. a netherite backtank.
+        // They must not also count as pieces of a vanilla armor set.
+        if(!Registries.ITEM.getId(armor).getNamespace().equals("minecraft")) return null;
+        for(Aspect a:ALL) if(a.material!=null && armor.getMaterial()==a.material) return a;
         return null;
     }
     String armorName() {

@@ -210,6 +210,7 @@ final class Combat {
                 } else buff(m,StatusEffects.SLOWNESS,25,0);
             }
             case ASH -> burn(m,2);
+            case MACHINE,GARDEN,ENGINE -> LinkedPowers.basic(p,a,m);
             default -> SpecialPowers.basic(p,a,m);
         }
         e.effects.frost(p,m);
@@ -221,6 +222,7 @@ final class Combat {
             case GOLD -> SoundEvents.BLOCK_BELL_USE;
             case GEM -> SoundEvents.BLOCK_AMETHYST_BLOCK_HIT;
             case ASH -> SoundEvents.ITEM_FIRECHARGE_USE;
+            case MACHINE,GARDEN,ENGINE -> LinkedPowers.sound(a);
             default -> SpecialPowers.sound(a);
         },1.45f);
         e.restore((auto?3:5)+(a==Aspect.GOLD?2:0));
@@ -228,6 +230,7 @@ final class Combat {
     static int cast(ServerPlayerEntity p,Echo e,int slot,boolean auto) {
         Aspect a=e.type;
         if(a==null || !e.set.allows(slot)) return -1;
+        if(a.linked()) return e.links.cast(p,e,slot,auto);
         if(a.special() && !auto) return e.powers.cast(p,e,slot);
         ServerWorld w=p.getServerWorld();
         int rank=Aspect.tier(e.xp);

@@ -71,6 +71,10 @@ final class EchoHud {
         for(String line:enchants) rows.add(new Row(line,0xffd6e8fa));
         return rows;
     }
+    private static String resource(Aspect a,int slot) {
+        String cost=LinkedResources.cost(a,slot);
+        return cost.isEmpty()?"":"  −"+cost;
+    }
     private static Row skill(View v,int i,boolean dive) {
         String name=dive?"突进 · 水下沿视线冲刺":v.a.skills[i];
         String label=key(i+2)+" ";
@@ -81,19 +85,49 @@ final class EchoHud {
         int cost=dive?0:v.gear.cost(i);
         int t=Math.max(0,(dive?v.diveDelay:v.cd[i])-(clock-v.last));
         int active=v.remaining(i);
+        String state=v.a==Aspect.ENGINE && i==2?"×"+v.charges+" ":"";
         if(active>0 && !detail)
-            return new Row(label+name.substring(0,name.indexOf(' '))+" "+((active+19)/20)+"s",0xff000000|v.a.light);
+            return new Row(label+name.substring(0,name.indexOf(' '))+" "+state+((active+19)/20)+"s",0xff000000|v.a.light);
         if(t>0) label+=(t+19)/20+"s  ";
-        if(detail) label+=name+(dive?"  0 SP":"  −"+cost+" SP");
+        if(detail) label+=name+(dive?"  0 SP":"  −"+cost+" SP"+resource(v.a,i));
         else if(t==0) label+=name.substring(0,name.indexOf(' '));
-        if(active>0) return new Row(label+"  生效 "+((active+19)/20)+"s",0xff000000|v.a.light);
+        if(active>0) return new Row(label+"  生效 "+state+((active+19)/20)+"s",0xff000000|v.a.light);
         return new Row(label,t>0?DIM:v.sp<cost?LOW:TEXT);
     }
     private static String pieces(ArmorSet set) {
         if(set.special()) return set.aspect().equipment+"  ·  "+set.aspect().location()+"  ·  "+set.stage();
         StringJoiner slots=new StringJoiner(" ");
         for(int i=0;i<4;i++) if(set.includes(i)) slots.add(ArmorSet.SLOT_NAMES[i]);
-        return set.aspect().armorName()+"甲  "+slots+"   ·   "+set.stage();
+        return (set.linked()?LinkedEquipment.label(set):set.aspect().armorName()+"甲")+"  "+slots+"   ·   "+set.stage();
+    }
+    private static List<Row> linkedRows(ArmorSet set,View v,int accent) {
+        var rows=new ArrayList<Row>();
+        Aspect a=set.aspect();
+        rows.add(new Row(a.equipment+"  ·  "+LinkedEquipment.label(set),accent));
+        if(a==Aspect.MACHINE) {
+            rows.add(new Row(key(3)+" 拾取 16 格内的掉落物",SOFT));
+            rows.add(new Row(key(4)+" 主手留空转动手摇曲柄 · 双手留空潜行反转",SOFT));
+            rows.add(new Row("潜行 + "+key(4)+" 手持工具挖掘或手持方块铺设 · 最多 3 格",LOW));
+        } else {
+            rows.add(new Row("自主攻击每次 "+LinkedResources.cost(a,LinkedResources.AUTO)+" · 资源不足时自动关闭",SOFT));
+            if(a==Aspect.GARDEN) {
+                rows.add(new Row("花灵治疗半径 "+(6+set.variant())+" 格 · 世界树每轮至多 "+(3+set.variant())+" 个目标",SOFT));
+                rows.add(new Row(switch(set.variant()) {
+                    case 1 -> "源质钢 · 逐花附加虚弱";
+                    case 2 -> "泰拉钢 · 逐花附加虚弱并回复自身生命";
+                    default -> "魔钢 · 携带储存魔力的石板或戒指";
+                },accent));
+            } else {
+                rows.add(new Row("能量从穿戴的 MekaSuit 部件中合计扣除",SOFT));
+                if(v!=null) {
+                    if(v.modules==0) rows.add(new Row("暂无启用的联动模块",DIM));
+                    if((v.modules&LinkedResources.VISION)!=0) rows.add(new Row("视觉增强 · 激光、自动锁定和轰击射程 +8 格",accent));
+                    if((v.modules&LinkedResources.BOOST)!=0) rows.add(new Row("机动强化 · 推进速度提高",accent));
+                    if((v.modules&LinkedResources.DISSIPATION)!=0) rows.add(new Row("激光消散 · 偏转额外抵挡一次攻击",accent));
+                }
+            }
+        }
+        return rows;
     }
     private static List<Row> specialRows(Aspect a,int accent) {
         var rows=new ArrayList<Row>();
@@ -134,16 +168,19 @@ final class EchoHud {
         var font=client.textRenderer;
         var set=v==null?ArmorSet.resolve(p,preferred):v.set;
         int accent=set.aspect()==null?SOFT:0xff000000|set.aspect().light;
-        String title=set.aspect()==null?"甲胄回响":set.aspect().name+"  "+(set.special()?"单件":set.pieces()+"/4");
+        String title=set.aspect()==null?"甲胄回响":set.aspect().name+"  "+(set.single()?"单件":set.pieces()+"/4");
         String mode=v==null?"未召唤":key(1)+" "+(v.auto?"自主":"手动");
         List<Row> left=new ArrayList<>(),right=List.of();
         int top=v==null?17:28;
-        if(v==null && set.special()) {
+        if(v==null && (set.special() || set.linked())) {
             left.add(new Row(pieces(set),accent));
-            for(int i=0;i<4;i++) left.add(new Row(key(i+2)+"  "+set.aspect().skills[i]+"   −"+Aspect.COST[i]+" SP",TEXT));
+            for(int i=0;i<4;i++) {
+                String info=set.allows(i)?"   −"+Aspect.COST[i]+" SP"+resource(set.aspect(),i):"   需要 "+ArmorSet.required(i)+" 件";
+                left.add(new Row(key(i+2)+"  "+set.aspect().skills[i]+info,set.allows(i)?TEXT:DIM));
+            }
             left.add(new Row("普攻  "+set.aspect().basic,SOFT));
-            left.add(new Row(key(0)+" 召唤    "+key(6)+" 折叠",accent));
-            right=specialRows(set.aspect(),accent);
+            left.add(new Row((set.allows(0)?key(0)+" 召唤":"需要两件同材质盔甲")+"    "+key(6)+" 折叠",accent));
+            right=set.linked()?linkedRows(set,null,accent):specialRows(set.aspect(),accent);
         } else if(v==null) {
             if(set.aspect()!=null) {
                 left.add(new Row(pieces(set),accent));
@@ -153,17 +190,20 @@ final class EchoHud {
             left.add(new Row("3 件  完整显现 · "+key(3)+"、"+key(4),set.allows(1)?TEXT:DIM));
             left.add(new Row("4 件  完整共鸣 · "+key(5),set.allows(3)?TEXT:DIM));
             if(set.aspect()==null) left.add(new Row("也可装备鞘翅、海龟壳、特殊头饰、盾牌或图腾",SOFT));
+            if(set.aspect()==null) for(Aspect a:LinkedEquipment.ENABLED)
+                left.add(new Row(a.equipment+"  ·  "+a.name,0xff000000|a.light));
             left.add(new Row((set.allows(0)?key(0)+" 召唤":"需要两件同材质盔甲")+"    "+key(6)+" 折叠",accent));
         } else {
             title+="  "+Aspect.progress(v.xp);
             boolean dive=v.set.allows(1) && v.gear.depth()>0 && p.isSneaking() && p.isSubmergedInWater() && !p.hasVehicle();
-            if(detail) left.add(new Row(pieces(set)+(set.special()?"":"   "+set.passive().label),SOFT));
+            if(detail) left.add(new Row(pieces(set)+(set.vanillaArmor()?"   "+set.passive().label:""),SOFT));
             for(int i=0;i<4;i++) left.add(skill(v,i,i==1 && dive));
             if(detail) {
                 left.add(new Row("普攻  "+v.a.basic,accent));
                 left.add(new Row("回能  近战 +5  自主 +3  击杀 +"+(12+v.trims.killBonus())+"  静蹲加速",SOFT));
-                left.add(new Row(key(0)+" 收回   "+key(6)+" 折叠   自主射程 "+v.trims.rangeText(v.a.range)+" 格",accent));
-                right=set.special()?specialRows(v.a,accent):gearRows(v,accent);
+                int range=v.a.range+((v.modules&LinkedResources.VISION)!=0?8:0);
+                left.add(new Row(key(0)+" 收回   "+key(6)+" 折叠   自主射程 "+v.trims.rangeText(range)+" 格",accent));
+                right=set.linked()?linkedRows(set,v,accent):set.special()?specialRows(v.a,accent):gearRows(v,accent);
             }
         }
         if(detail) {

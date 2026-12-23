@@ -15,7 +15,7 @@ import net.minecraft.util.Identifier;
 import net.minecraft.util.math.Vec3d;
 
 public final class Echo implements ModInitializer {
-    static final Identifier INPUT=new Identifier("armor_echo","input_v3"), STATE=new Identifier("armor_echo","state_v3");
+    static final Identifier INPUT=new Identifier("armor_echo","input_v4"), STATE=new Identifier("armor_echo","state_v4");
     static final Map<UUID,Echo> sessions=new HashMap<>();
     ArmorSet set=ArmorSet.EMPTY;
     Aspect type,preferred;
@@ -26,6 +26,7 @@ public final class Echo implements ModInitializer {
     final int[] cd=new int[4];
     final EnchantmentEffects effects=new EnchantmentEffects();
     final SpecialPowers powers=new SpecialPowers();
+    LinkedPowers links;
     LivingEntity combo;
     static final int[] NO_MARKS=new int[0];
     int[] marks=NO_MARKS;
@@ -36,6 +37,7 @@ public final class Echo implements ModInitializer {
 
     @Override public void onInitialize() {
         ServerLivingEntityEvents.ALLOW_DAMAGE.register(SpecialGuard::allowDamage);
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register(LinkedPowers::allowDamage);
         ServerLivingEntityEvents.ALLOW_DEATH.register(SpecialGuard::allowDeath);
         ServerLivingEntityEvents.ALLOW_DAMAGE.register(EnchantmentEffects::allowDamage);
         ServerLivingEntityEvents.AFTER_DEATH.register((victim,source)->{
@@ -93,8 +95,8 @@ public final class Echo implements ModInitializer {
 
     private void changeSet(ServerPlayerEntity p,ArmorSet next) {
         if(set.aspect()!=next.aspect()) {
-            if(set.aspect()!=null && !set.special()) set.passive().apply(p,false);
-            if(next.aspect()!=null && !next.special()) next.passive().apply(p,true);
+            if(set.vanillaArmor()) set.passive().apply(p,false);
+            if(next.vanillaArmor()) next.passive().apply(p,true);
         }
         set=next;
     }
@@ -102,16 +104,25 @@ public final class Echo implements ModInitializer {
     // Also run on input and incoming damage: equipment can change in between
     // end-of-tick snapshots, including when an armor piece breaks.
     void updateEquipment(ServerPlayerEntity p) {
-        boolean lostChoice=preferred!=null && !preferred.equipped(p);
+        ArmorSet next=ArmorSet.resolve(p,type!=null && type.material==null?type:preferred);
+        boolean lostChoice=preferred!=null && (preferred!=next.aspect() || !next.allows(0));
         if(lostChoice) preferred=null;
-        ArmorSet next=ArmorSet.resolve(p,type!=null && type.special()?type:preferred);
+        boolean metalChanged=type==Aspect.GARDEN && next.variant()!=set.variant();
         boolean changed=!next.equals(set);
         if(changed) changeSet(p,next);
         if(type==null) {
             if(lostChoice) send(p,p,-1,0);
             return;
         }
-        if(set.aspect()!=type || !set.allows(0)) {dismiss(p);return;}
+        if(set.aspect()!=type || !set.allows(0) || metalChanged) {dismiss(p);return;}
+        if(type.linked()) {
+            if(links.world!=p.getServerWorld()) dismiss(p);
+            else if(changed) {
+                links.refresh(p,set);
+                sync(p,-1,0);
+            }
+            return;
+        }
         if(type.special()) {
             if(powers.world!=p.getServerWorld()) dismiss(p);
             return;
@@ -127,6 +138,7 @@ public final class Echo implements ModInitializer {
     void dismiss(ServerPlayerEntity p) {
         effects.reset(p);
         powers.reset();
+        links=null;
         type=null;
         auto=false;
         combo=null;
@@ -146,7 +158,7 @@ public final class Echo implements ModInitializer {
         }
         int i=(options.indexOf(set.aspect())+1)%options.size();
         Aspect choice=options.get(i);
-        preferred=choice.special()?choice:null;
+        preferred=choice.material==null?choice:null;
         if(type!=null) dismiss(p);
         else {
             changeSet(p,ArmorSet.resolve(p,preferred));
@@ -168,12 +180,14 @@ public final class Echo implements ModInitializer {
             if(summonDelay>0) return;
             if(!set.allows(0)) {
                 say(p,set.aspect()==null?"穿戴两件同材质盔甲或装备特殊单件":
+                    set.linked()?"再穿一件 "+LinkedEquipment.label(set)+" 装备即可召唤 "+set.aspect().name:
                     set.aspect().name+" · "+set.passive().label+"，再穿一件同材质盔甲即可召唤");
                 return;
             }
             type=set.aspect();
             summonDelay=12;
-            if(type.special()) powers.world=p.getServerWorld();
+            if(type.linked()) links=new LinkedPowers(p,set);
+            else if(type.special()) powers.world=p.getServerWorld();
             else effects.refresh(p,set);
             observedAttack=p.getLastAttackTime();
             xp=Mastery.get(p).train(p,type,0);
@@ -207,6 +221,7 @@ public final class Echo implements ModInitializer {
         if(type==null) return;
         if(target<0) {
             restore(cost);
+            if(type.linked()) {say(p,links.failure);return;}
             if(type.special()) {say(p,powers.failure);return;}
             String reach=effects.trims.rangeText(slot==0?type.range:7);
             say(p,slot==0?"请瞄准 "+reach+" 格内可见的敌怪":
@@ -260,7 +275,8 @@ public final class Echo implements ModInitializer {
         if(p.age%4==0 && sp<100) sp++;
         updateEquipment(p);
         if(type==null) return;
-        if(type.special()) powers.tick(p,this);
+        if(type.linked()) links.tick(p,this);
+        else if(type.special()) powers.tick(p,this);
         if(type==null) return;
         if(p.age%20==0) restore(effects.trims.regeneration());
         effects.counter(p,this);
@@ -326,8 +342,9 @@ public final class Echo implements ModInitializer {
         if(animation>=5) b.writeDouble(p.getX()).writeDouble(p.getY()).writeDouble(p.getZ());
         b.writeIntArray(animation>=0 && animation<=3 && type!=Aspect.IRON?marks:NO_MARKS);
         // All observers need the visible pieces, their trims and the soul trail.
-        b.writeByte(set.mask()).writeInt(effects.trims.code()).writeByte(effects.gear.soul());
+        b.writeByte(set.mask() | set.variant()<<4).writeInt(effects.trims.code()).writeByte(effects.gear.soul());
         if(type!=null && type.special()) powers.write(b);
+        if(links!=null) links.write(b);
         if(to==p) {
             b.writeByte(preferred==null?-1:preferred.ordinal());
             effects.gear.write(b);

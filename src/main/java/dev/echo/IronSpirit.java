@@ -26,8 +26,7 @@ final class IronSpirit extends Spirit {
     void render(PlayerEntity p,Vec3d pos,EchoClient.View v,float time,boolean first) {
         detail=first || pos.lengthSquared()<22*22;
         rank=Aspect.tier(v.xp);
-        float t=time-v.start;
-        if(v.basic) t*=2;
+        float t=(time-v.start)*(v.basic?2:1);
         int act=v.action;
         boolean ult=act==3, slam=ult||act==1;
         float hit=ult?Echo.FALL:Echo.SLAM;
@@ -130,17 +129,28 @@ final class IronSpirit extends Spirit {
         }
         m.push();
         m.translate(base.x,base.y,base.z);
+        if(detail && v.soul>0 && t>32) {
+            float heading=yaw;
+            soulTrail(p,v,ctx.tickDelta(),()->{
+                turn(-heading);
+                m.scale(1/14f,1/14f,1/14f);
+                figure(time,t,0,0,0,0);
+            });
+        }
         turn(-yaw);
         m.translate(0,(ult?.92:.22)*charge-.77*crash,.58*crash-(ult?1.55*charge:0));
         m.scale(size/14,size/14,size/14);
         pitch(23*crash-13*charge+11*rush);
         turn(10*rush*MathHelper.sin(t*1.78f));
+        figure(time,t,charge,crash,rush,guard);
+        m.pop();
+    }
+    void figure(float time,float t,float charge,float crash,float rush,float guard) {
         body(time,charge,crash);
         for(int side:BOTH) {
             leg(side,charge,crash,rush,time);
             arm(side,t,rush,charge,crash,guard);
         }
-        m.pop();
     }
 
     void body(float time,float lift,float crash) {

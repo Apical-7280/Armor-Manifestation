@@ -4,6 +4,7 @@
   "name": "甲胄回响 · 替身使者",
   "version": "${version}",
   "environment": "*",
+  "mixins": ["armor_echo.mixins.json"],
   "entrypoints": {
     "main": [
       "dev.echo.Echo"

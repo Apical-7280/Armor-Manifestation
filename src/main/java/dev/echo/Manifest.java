@@ -34,7 +34,13 @@ final class Manifest extends ManifestEffects {
         if(first) {
             if(!state.basic && slot<4 && power>0 && (z==0 || target==null ||
                p.getRotationVec(1).dotProduct(target.getPos().subtract(p.getPos()))>0)) hands(state.a,power);
-        } else model(state.a,anchor,facing);
+        } else {
+            if(detail && state.soul>0 && fade==0) {
+                Vec3d origin=anchor;
+                soulTrail(p,state,ctx.tickDelta(),()->model(state.a,origin,angle));
+            }
+            model(state.a,anchor,facing);
+        }
         if(fade>0) effects(pos,anchor,angle,state,first);
     }
     void model(Aspect aspect,Vec3d anchor,float facing) {

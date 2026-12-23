@@ -23,15 +23,23 @@ public final class Echo implements ModInitializer {
     int observedAttack, basicDelay, killDelay, focusTicks;
     Vec3d focusPos;
     final int[] cd=new int[4];
+    final EnchantmentEffects effects=new EnchantmentEffects();
     LivingEntity combo;
-    int[] marks=new int[0];
+    static final int[] NO_MARKS=new int[0];
+    int[] marks=NO_MARKS;
     static final int BASIC=-2, SLAM=10, FALL=22;
     int windup, recovery;
     boolean falling;
     net.minecraft.server.world.ServerWorld castWorld;
 
     @Override public void onInitialize() {
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register(EnchantmentEffects::allowDamage);
         ServerLivingEntityEvents.AFTER_DEATH.register((victim,source)->{
+            if(victim instanceof ServerPlayerEntity player) {
+                Echo dead=sessions.get(player.getUuid());
+                if(dead!=null && dead.type!=null) dead.dismiss(player);
+                return;
+            }
             if(!(victim instanceof Monster) || !(source.getAttacker() instanceof ServerPlayerEntity p)
                     || p.isTeammate(victim)) return;
             Echo e=sessions.get(p.getUuid());
@@ -55,7 +63,10 @@ public final class Echo implements ModInitializer {
         ServerTickEvents.END_SERVER_TICK.register(server->{
             for(ServerPlayerEntity p:server.getPlayerManager().getPlayerList()) session(p).tick(p);
         });
-        ServerPlayConnectionEvents.DISCONNECT.register((handler,s)->sessions.remove(handler.player.getUuid()));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler,s)->{
+            Echo e=sessions.remove(handler.player.getUuid());
+            if(e!=null) e.effects.reset(handler.player);
+        });
         ServerLifecycleEvents.SERVER_STOPPED.register(s->sessions.clear());
     }
 
@@ -65,6 +76,7 @@ public final class Echo implements ModInitializer {
         p.getServerWorld().playSound(null,p.getX(),p.getY(),p.getZ(),s,SoundCategory.PLAYERS,.65f,pitch);
     }
     void dismiss(ServerPlayerEntity p) {
+        effects.reset(p);
         type=null;
         auto=false;
         combo=null;
@@ -90,6 +102,7 @@ public final class Echo implements ModInitializer {
             type=Aspect.worn(p);
             if(type==null) {say(p,"请穿齐同材质的四件原版盔甲");return;}
             summonDelay=12;
+            effects.refresh(p);
             observedAttack=p.getLastAttackTime();
             xp=Mastery.get(p).train(p,type,0);
             sound(p,SoundEvents.BLOCK_BEACON_ACTIVATE,1.7f);
@@ -98,6 +111,7 @@ public final class Echo implements ModInitializer {
             return;
         }
         if(type==null) {say(p,"请先召唤替身");return;}
+        effects.refresh(p);
         if(key==1) {
             auto=!auto;
             say(p,auto?"自主战斗开启 · "+type.basic:"手动战斗 · 近战命中触发普攻");
@@ -106,14 +120,16 @@ public final class Echo implements ModInitializer {
         }
         int slot=key-2;
         if(windup>0 || recovery>0) {say(p,"钢铁意志 · 招式进行中");return;}
+        if(slot==1 && effects.dive(p,this)) return;
         if(cd[slot]>0) {say(p,"冷却中 · "+((cd[slot]+19)/20)+" 秒"); return;}
-        if(sp<Aspect.COST[slot]) {say(p,"精神力不足");return;}
+        int cost=effects.gear.cost(slot);
+        if(sp<cost) {say(p,"精神力不足");return;}
         boolean heavy=type==Aspect.IRON && (slot==1 || slot==3);
         // Deduct first so a kill during the cast can restore SP even at full charge.
-        sp-=Aspect.COST[slot];
+        sp-=cost;
         int target=heavy?0:Combat.cast(p,this,slot,false);
         if(target<0) {
-            restore(Aspect.COST[slot]);
+            restore(cost);
             say(p,slot==0?"请瞄准 "+type.range+" 格内可见的敌怪":
                 type==Aspect.ASH && slot==1?"正前方 7 格内没有可见敌怪":
                 type==Aspect.CHAIN || type==Aspect.ASH?"周围 7 格内没有可见敌怪":"射程内没有合适的敌人");
@@ -156,6 +172,7 @@ public final class Echo implements ModInitializer {
         if(++focusTicks>=20 && focusTicks%4==0) restore(1);
     }
     void tick(ServerPlayerEntity p) {
+        effects.tickTimers();
         for(int i=0;i<4;i++) if(cd[i]>0) cd[i]--;
         if(summonDelay>0) summonDelay--;
         if(nextAuto>0) nextAuto--;
@@ -164,6 +181,8 @@ public final class Echo implements ModInitializer {
         if(p.age%4==0 && sp<100) sp++;
         if(type==null) return;
         if(!valid(p)) {dismiss(p);return;}
+        effects.refresh(p);
+        effects.counter(p,this);
         // Vanilla updates this only after a successful attack. Our own damage calls
         // never invoke PlayerEntity.attack, so they cannot trigger another assist.
         if(observedAttack!=p.getLastAttackTime()) {
@@ -195,7 +214,7 @@ public final class Echo implements ModInitializer {
             sound(p,SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP,1.55f);
         if(combo!=null && --comboTicks<=0) {
             if(combo.getWorld()==p.getWorld() && Combat.enemy(p,combo,6)) {
-                Combat.hit(p,combo,type,4+Aspect.tier(xp));
+                Combat.hit(p,combo,this,4+Aspect.tier(xp));
                 sound(p,SoundEvents.ENTITY_IRON_GOLEM_ATTACK,.85f);
             }
             combo=null;
@@ -223,7 +242,14 @@ public final class Echo implements ModInitializer {
           .writeByte(xp).writeByte(sp).writeByte(animation).writeInt(target);
         for(int delay:cd) b.writeShort(delay);
         if(animation>=5) b.writeDouble(p.getX()).writeDouble(p.getY()).writeDouble(p.getZ());
-        if(animation>=1 && animation<=3 && type!=Aspect.IRON) b.writeIntArray(marks);
+        b.writeIntArray(animation>=1 && animation<=3 && type!=Aspect.IRON?marks:NO_MARKS);
+        // Observers only need the trail. The player's own HUD also gets the
+        // effective levels and the separate underwater dash cooldown.
+        b.writeByte(effects.gear.soul());
+        if(to==p) {
+            effects.gear.write(b);
+            b.writeByte(effects.diveDelay);
+        }
         ServerPlayNetworking.send(to,STATE,b);
     }
 }

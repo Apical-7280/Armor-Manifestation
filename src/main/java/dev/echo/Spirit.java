@@ -5,6 +5,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.*;
 import net.minecraft.client.texture.*;
 import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.*;
 import org.joml.Matrix4f;
@@ -12,6 +13,7 @@ import org.joml.Matrix4f;
 // Each joint has its own local frame. Coordinates are in sixteenths of a block.
 class Spirit {
     int alpha=244;
+    private int soulAlpha;
     static Identifier atlas;
     static final int[] BOTH={-1,1};
     static final float TAU=MathHelper.PI*2;
@@ -57,7 +59,33 @@ class Spirit {
               |(Math.min(255,(rgb>>8&255)*k/255)<<8)
               |Math.min(255,(rgb&255)*k/255);
     }
+    // Replay the low-detail rig along the actual path, including turns and
+    // strafing. Teleports clear the history and idle poses leave no afterimage.
+    void soulTrail(PlayerEntity p,EchoClient.View view,float delta,Runnable model) {
+        Vec3d now=p.getLerpedPos(delta);
+        int oldAlpha=alpha;
+        detail=false;
+        for(int n=view.soul==3?4:2;n>=2;n-=2) {
+            if(view.trail[n+1]==null) continue;
+            Vec3d offset=view.trail[n+1].lerp(view.trail[n],delta).subtract(now);
+            double distance=offset.horizontalLengthSquared();
+            if(distance<.025 || offset.lengthSquared()>12) continue;
+            soulAlpha=(int)((n==4?40:50+view.soul*9)*Math.min(1,distance/.15));
+            m.push();
+            m.translate(offset.x,offset.y,offset.z);
+            model.run();
+            m.pop();
+        }
+        detail=true;
+        soulAlpha=0;
+        alpha=oldAlpha;
+    }
     void vertex(Matrix4f mat,float x,float y,float z,int rgb,int opacity,float u,float v) {
+        if(soulAlpha>0) {
+            int light=((rgb>>16&255)+(rgb>>8&255)+(rgb&255))/3;
+            rgb=(light/3<<16)|((102+light*3/5)<<8)|(155+light/3);
+            opacity=opacity*soulAlpha/255;
+        }
         out.vertex(mat,x,y,z).color(rgb>>16&255,rgb>>8&255,rgb&255,opacity)
             .texture(u,v).overlay(OverlayTexture.DEFAULT_UV).light(LightmapTextureManager.MAX_LIGHT_COORDINATE)
             .normal(0,1,0).next();

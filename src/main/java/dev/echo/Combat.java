@@ -57,20 +57,57 @@ final class Combat {
             w.spawnParticles(d,v.x,v.y,v.z,1,.025,.025,.025,0);
         }
     }
-    static boolean hit(ServerPlayerEntity p,LivingEntity m,Aspect a,float damage) {
+    private static boolean deal(ServerPlayerEntity p,LivingEntity m,Echo e,float amount) {
+        if(!m.damage(p.getDamageSources().playerAttack(p),amount)) return false;
+        e.effects.strike(p);
+        return true;
+    }
+    static boolean hit(ServerPlayerEntity p,LivingEntity m,Echo e,float damage) {
+        Aspect a=e.type;
         var w=p.getServerWorld();
         Vec3d point=m.getBoundingBox().getCenter();
         if(a.range>6) beam(w,p.getPos().add(0,1.65,0).add(p.getRotationVec(1).rotateY(-1.57f).multiply(.65)),point,a);
         w.spawnParticles(dust(a),point.x,point.y,point.z,10,.25,.28,.25,.05);
-        return m.damage(p.getDamageSources().playerAttack(p),damage);
+        return deal(p,m,e,e.effects.airDamage(p,damage));
     }
     static void buff(LivingEntity m,StatusEffect effect,int ticks,int level) {
         m.addStatusEffect(new StatusEffectInstance(effect,ticks,level,false,false,true));
     }
     static void push(ServerPlayerEntity p,LivingEntity m,double force,double up) {
-        Vec3d dir=m.getPos().subtract(p.getPos()).normalize().multiply(force);
+        push(p.getPos(),m,force,up);
+    }
+    static void push(Vec3d origin,LivingEntity m,double force,double up) {
+        Vec3d dir=m.getPos().subtract(origin).normalize().multiply(force);
         m.addVelocity(dir.x,up,dir.z);
         m.velocityModified=true;
+    }
+    // A blast on the primary Z target only splashes its neighbors. A landing
+    // starts at the player and uses the boots' level, independent of fall damage.
+    static void wave(ServerPlayerEntity p,Echo e,LivingEntity primary) {
+        var gear=e.effects.gear;
+        boolean landing=primary==null;
+        Vec3d center=landing?p.getPos():primary.getPos();
+        double radius=landing?2.5+.25*gear.feather():2.5;
+        float power=gear.shockMultiplier();
+        float amount=landing?(1+gear.feather())*power:e.effects.airDamage(p,1+.125f*gear.blast());
+        var world=p.getServerWorld();
+        var bounds=(landing?p:primary).getBoundingBox().expand(radius);
+        var targets=world.getEntitiesByClass(MobEntity.class,bounds,m->m!=primary &&
+            m.squaredDistanceTo(center)<=radius*radius && enemy(p,m,landing?radius:e.type.range+radius) &&
+            (landing || primary.canSee(m)));
+        targets.sort(Comparator.comparingDouble(m->m.squaredDistanceTo(center)));
+        for(int i=0;i<Math.min(targets.size(),landing?8:3);i++) {
+            var m=targets.get(i);
+            if(deal(p,m,e,amount)) push(center,m,(landing?.34:.2)*power,landing?.26:.12);
+        }
+        var dust=dust(e.type);
+        for(int i=0;i<24;i++) {
+            double t=i*Math.PI/12;
+            world.spawnParticles(dust,center.x+radius*Math.cos(t),center.y+.18,center.z+radius*Math.sin(t),
+                1,.03,.065,.03,.02);
+        }
+        world.playSound(null,center.x,center.y,center.z,SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP,
+            net.minecraft.sound.SoundCategory.PLAYERS,.55f,landing?.65f:1.15f);
     }
     static double facing(ServerPlayerEntity p, LivingEntity m) {
         return p.getRotationVec(1).dotProduct(m.getBoundingBox().getCenter().subtract(p.getEyePos()).normalize());
@@ -86,16 +123,19 @@ final class Combat {
         else m.setOnFireFor(seconds);
     }
     // Keep vanilla damage immunity, but let a follow-up skill apply its control effect.
-    static boolean skillHit(ServerPlayerEntity p,LivingEntity m,Aspect a,float damage) {
+    static boolean skillHit(ServerPlayerEntity p,LivingEntity m,Echo e,float damage) {
         boolean recent=m.hurtTime>0 && m.timeUntilRegen>10 &&
             !m.isInvulnerableTo(p.getDamageSources().playerAttack(p));
-        return hit(p,m,a,damage) || (recent && (a==Aspect.CHAIN || a==Aspect.ASH));
+        return hit(p,m,e,damage) || (recent && (e.type==Aspect.CHAIN || e.type==Aspect.ASH));
     }
     static void basic(ServerPlayerEntity p,Echo e,LivingEntity m,boolean auto) {
         var a=e.type;
         var w=p.getServerWorld();
         Vec3d point=m.getBoundingBox().getCenter();
-        if(!auto) w.spawnParticles(dust(a),point.x,point.y,point.z,9,.22,.28,.22,.02);
+        if(!auto) {
+            w.spawnParticles(dust(a),point.x,point.y,point.z,9,.22,.28,.22,.02);
+            e.effects.strike(p);
+        }
         switch(a) {
             case LEAF -> {
                 buff(m,StatusEffects.GLOWING,60,0);
@@ -111,11 +151,12 @@ final class Combat {
                 if(bounce.isPresent()) {
                     var other=bounce.get();
                     beam(w,point,other.getBoundingBox().getCenter(),a);
-                    other.damage(p.getDamageSources().playerAttack(p),2);
+                    deal(p,other,e,e.effects.airDamage(p,2));
                 } else buff(m,StatusEffects.SLOWNESS,25,0);
             }
             case ASH -> burn(m,2);
         }
+        e.effects.frost(p,m);
         Echo.sound(p,switch(a) {
             case LEAF -> SoundEvents.ENTITY_ARROW_SHOOT;
             case CHAIN -> SoundEvents.BLOCK_CHAIN_HIT;
@@ -147,11 +188,11 @@ final class Combat {
             if(m==null) return -1;
             float damage=(a.power+rank)*(auto?.55f:1f);
             if(auto) {
-                if(!hit(p,m,a,damage)) return -1;
+                if(!hit(p,m,e,damage)) return -1;
                 basic(p,e,m,true);
                 return m.getId();
             }
-            if(skillHit(p,m,a,damage)) {
+            if(skillHit(p,m,e,damage)) {
                 switch(a) {
                     case LEAF -> {
                         buff(m,StatusEffects.GLOWING,120,0);
@@ -175,6 +216,8 @@ final class Combat {
                     }
                     case GEM -> {if(rank==2) buff(m,StatusEffects.SLOWNESS,50,1);}
                 }
+                e.effects.frost(p,m);
+                if(e.effects.gear.blast()>0) wave(p,e,m);
             }
             Echo.sound(p,a.range>6?SoundEvents.BLOCK_AMETHYST_BLOCK_HIT:SoundEvents.ENTITY_IRON_GOLEM_ATTACK,1f);
             return m.getId();
@@ -220,23 +263,24 @@ final class Combat {
             if(a==Aspect.CHAIN && slot==2) buff(p,StatusEffects.RESISTANCE,60+rank*10,0);
             else if(foes.isEmpty()) return -1;
             boolean ult=slot==3;
+            float shock=e.effects.gear.shockMultiplier();
             for(var m:foes) {
                 switch(a) {
                     case CHAIN -> {
                         if(ult || slot==1) buff(m,StatusEffects.SLOWNESS,ult?100:55,5);
                         if(ult || slot==2) buff(m,StatusEffects.WEAKNESS,100,1);
-                        if(slot==2) push(p,m,.8,.16);
-                        if(ult) hit(p,m,a,6+rank);
+                        if(slot==2) push(p,m,.8*shock,.16);
+                        if(ult) hit(p,m,e,(6+rank)*shock);
                         beam(w,p.getPos().add(0,1,0),m.getBoundingBox().getCenter(),a);
                     }
                     case IRON -> {
-                        if(hit(p,m,a,(ult?11:5)+rank)) push(p,m,ult?.7:.4,ult?.63:.36);
+                        if(hit(p,m,e,((ult?11:5)+rank)*shock)) push(p,m,(ult?.7:.4)*shock,ult?.63:.36);
                     }
                     case ASH -> {
-                        if(skillHit(p,m,a,(ult?9:5)+rank)) burn(m,ult?5:3);
+                        if(skillHit(p,m,e,((ult?9:5)+rank)*shock)) burn(m,ult?5:3);
                     }
                     case GEM -> {
-                        hit(p,m,a,(ult?10:5)+rank);
+                        hit(p,m,e,(ult?10:5)+rank);
                         if(ult) beam(w,m.getPos().add(0,5,0),m.getPos(),a);
                     }
                     default -> throw new IllegalStateException();

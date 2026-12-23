@@ -1,0 +1,76 @@
+name: Build and release Fabric mod
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '仅试构建，不发布。填写版本标签，例如 v0.4.0'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.event_name == 'workflow_dispatch' || (github.event.created && !github.event.deleted)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Check version tag
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Expected a version tag like v0.4.0"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Build the remapped mod
+        run: ./gradlew --no-daemon clean build releaseJar "-Pmod_version=${TAG#v}"
+
+      - name: Verify the single playable JAR
+        id: verify
+        run: |
+          shopt -s nullglob dotglob
+          files=(build/release/*)
+          [[ ${#files[@]} -eq 1 && -f "${files[0]}" ]]
+          jar="${files[0]}"
+          metadata=$(unzip -p "$jar" fabric.mod.json)
+          mc=$(jq -er '.depends.minecraft' <<< "$metadata")
+          version="${TAG#v}+$mc"
+          [[ "$jar" == "build/release/armor-echo-$version.jar" ]]
+          jq -e --arg version "$version" '
+            .id == "armor_echo" and .version == $version and
+            .entrypoints.main == ["dev.echo.Echo"] and
+            .entrypoints.client == ["dev.echo.EchoClient"]
+          ' <<< "$metadata"
+          unzip -p "$jar" META-INF/MANIFEST.MF | grep '^Fabric-Mapping-Namespace: intermediary'
+          unzip -t "$jar" dev/echo/Echo.class dev/echo/EchoClient.class
+          sha256sum "$jar"
+          echo "jar=$jar" >> "$GITHUB_OUTPUT"
+          echo "mc=$mc" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JAR: ${{ steps.verify.outputs.jar }}
+          MC: ${{ steps.verify.outputs.mc }}
+        run: |
+          gh release create "$TAG" "$JAR" --verify-tag --generate-notes \
+            --title "甲胄回响 $TAG · Fabric $MC" \
+            --notes "请安装 Minecraft Java 版 $MC、Fabric Loader 和匹配的 Fabric API。将下方模组 JAR 放入 mods 文件夹，升级时先移出旧版。穿齐同材质盔甲后按 R 召唤，按 K 查看技能。"

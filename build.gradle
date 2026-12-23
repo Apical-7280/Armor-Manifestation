@@ -1,5 +1,5 @@
 plugins { id 'fabric-loom' version '1.14.10' }
-version = '0.3.0+1.20.1'
+version = "${mod_version}+1.20.1"
 group = 'dev.echo'
 dependencies {
     minecraft 'com.mojang:minecraft:1.20.1'
@@ -13,6 +13,14 @@ tasks.withType(JavaCompile).configureEach {
 }
 java { withSourcesJar() }
 
+processResources {
+    def modVersion = project.version
+    inputs.property 'version', modVersion
+    filesMatching('fabric.mod.json') {
+        expand(version: modVersion)
+    }
+}
+
 if (project.hasProperty('smoke')) {
     sourceSets.main.java.srcDir 'src/smoke/java'
     processResources {
@@ -22,8 +30,6 @@ if (project.hasProperty('smoke')) {
         }
     }
 }
-
-
 
 if (!project.hasProperty('smoke')) {
     tasks.register('releaseJar', Sync) {

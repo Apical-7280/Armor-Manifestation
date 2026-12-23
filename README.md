@@ -56,6 +56,20 @@
 - 每次成功手动施放依次增加 1、2、3、4 点熟练度。每名玩家的六套进度独立保存在世界 data/armor_echo.dat。30 点与 120 点自动进化，每阶基础伤害增加 1，冷却缩短 8%，部分增益延长，部分模型的装饰随之变化。达到 120 点时解锁该套专属效果。
 - 灵体由客户端绘制，战斗由服务端计算。灵体无碰撞、无独立血条。铁系第一人称在施放四招时均有拳甲动作，完整形态请用第三人称观察。首版使用中文界面。
 
+## 发布新版本
+
+提交代码后，给要发布的提交打上新的 `v主版本.次版本.修订号` 标签并推送。例如发布 0.4.0 时执行以下命令。
+
+```bash
+git push origin main
+git tag -a v0.4.0 -m "甲胄回响 v0.4.0"
+git push origin v0.4.0
+```
+
+[GitHub Actions](https://github.com/Apical-7280/Armor-Manifestation/actions/workflows/release.yml) 会用标签中的版本号构建模组，校验文件名、模组版本和运行入口，再创建 Release。唯一上传的附件为 `armor-echo-0.4.0+1.20.1.jar`。普通分支推送不会发布。在 Actions 页面选择 **Run workflow** 并输入版本标签可试构建，不会创建标签或发布版本。
+
+本地构建默认读取 `gradle.properties` 的 `mod_version`。要在本地复现示例版本，可运行 `gradlew.bat build releaseJar -Pmod_version=0.4.0`。
+
 ## 从源码构建
 
 使用 JDK 21 或 25 执行 `gradlew.bat clean build releaseJar`，发布目录 `build/release/` 仅生成可安装的模组 JAR。Linux 和 macOS 使用 `./gradlew clean build releaseJar`。开发测试命令 `gradlew.bat -Psmoke runClient` 将启动独立开发客户端，在 run/saves 下新建超平坦测试世界，自动轮换五套新模型，测试召唤、四个主动技能、熟练度和卸甲收回，并按游戏刻截图，随后退出。测试结束后使用常规 clean build 生成发布包，不要把 smoke 参数用于发布。

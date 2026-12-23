@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "armor_echo",
   "name": "甲胄回响 · 替身使者",
-  "version": "0.3.0+1.20.1",
+  "version": "${version}",
   "environment": "*",
   "entrypoints": {
     "main": [

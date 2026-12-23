@@ -22,7 +22,7 @@ processResources {
 }
 
 if (project.hasProperty('smoke')) {
-    def testClient = project.property('smoke') == 'combat' ? 'CombatSmoke' : 'Smoke'
+    def testClient = [combat:'CombatSmoke', visual:'VisualSmoke'][project.property('smoke')] ?: 'Smoke'
     sourceSets.main.java.srcDir 'src/smoke/java'
     processResources {
         inputs.property 'smoke', testClient

@@ -5,6 +5,7 @@ import java.util.Objects;
 import java.util.UUID;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.attribute.EntityAttribute;
 import net.minecraft.entity.attribute.EntityAttributeModifier;
 import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.entity.damage.DamageSource;
@@ -12,6 +13,8 @@ import net.minecraft.entity.damage.DamageTypes;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.mob.Monster;
 import net.minecraft.entity.projectile.ProjectileEntity;
+import net.minecraft.item.trim.ArmorTrim;
+import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtList;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.registry.tag.DamageTypeTags;
@@ -22,53 +25,71 @@ import net.minecraft.util.math.Vec3d;
 /** Server-side effects for one summon. Cooldowns, like SP, survive dismissal. */
 public final class EnchantmentEffects {
     private static final UUID SOUL_SPEED_ID=UUID.fromString("b302f4ed-9ace-4829-95a1-ec92d2e66bbe");
+    private static final UUID TRIM_RESISTANCE_ID=UUID.fromString("ceb1ddab-555e-4ca2-968a-6f36f84364c7");
     private final NbtList[] enchantments=new NbtList[Aspect.SLOTS.length];
+    private final NbtCompound[] trimTags=new NbtCompound[Aspect.SLOTS.length];
     ArmorEnchants gear=ArmorEnchants.NONE;
-    int diveDelay;
+    Trims trims=Trims.NONE;
+    int diveDelay,arcDelay;
     private int guardDelay,quenchDelay,counterDelay,landDelay,counterTicks;
     private LivingEntity counterTarget;
 
     private static Echo active(ServerPlayerEntity p) {
         Echo e=Echo.sessions.get(p.getUuid());
-        if(e==null || e.type==null || !e.valid(p)) return null;
-        e.effects.refresh(p);
-        return e;
+        if(e==null || e.type==null) return null;
+        e.updateEquipment(p);
+        return e.type==null?null:e;
     }
 
-    void refresh(ServerPlayerEntity p) {
+    boolean refresh(ServerPlayerEntity p,ArmorSet set) {
         // A repair changes durability, not the enchantment list. Keep a copy so
         // in-place enchanting and swapping two items of the same material work.
-        boolean changed=false;
+        boolean changed=false,trimChanged=false;
         for(int i=0;i<Aspect.SLOTS.length;i++) {
             var stack=p.getEquippedStack(Aspect.SLOTS[i]);
-            NbtList list=stack.hasEnchantments()?stack.getEnchantments():null;
+            NbtList list=set.includes(i) && stack.hasEnchantments()?stack.getEnchantments():null;
             if(!Objects.equals(enchantments[i],list)) {
                 enchantments[i]=list==null?null:list.copy();
                 changed=true;
             }
+            NbtCompound tag=set.includes(i)?stack.getSubNbt(ArmorTrim.NBT_KEY):null;
+            if(!Objects.equals(trimTags[i],tag)) {
+                trimTags[i]=tag==null?null:tag.copy();
+                trimChanged=true;
+            }
         }
-        if(!changed) return;
-        gear=ArmorEnchants.read(p);
-        updateSpeed(p);
+        if(!changed && !trimChanged) return false;
+        if(changed) gear=ArmorEnchants.read(p,set);
+        if(trimChanged) trims=Trims.read(p,set);
+        updateModifiers(p);
         if(gear.thorns()==0) counterTarget=null;
+        return true;
     }
 
-    private void updateSpeed(ServerPlayerEntity p) {
-        var speed=p.getAttributeInstance(EntityAttributes.GENERIC_MOVEMENT_SPEED);
-        if(speed==null) return;
-        var old=speed.getModifier(SOUL_SPEED_ID);
-        double value=gear.speedPercent()/100.0;
+    private void updateModifiers(ServerPlayerEntity p) {
+        modifier(p,EntityAttributes.GENERIC_MOVEMENT_SPEED,SOUL_SPEED_ID,gear.speedPercent()/100.0,
+            EntityAttributeModifier.Operation.MULTIPLY_BASE);
+        modifier(p,EntityAttributes.GENERIC_KNOCKBACK_RESISTANCE,TRIM_RESISTANCE_ID,trims.resistancePercent()/100.0,
+            EntityAttributeModifier.Operation.ADDITION);
+    }
+
+    private static void modifier(ServerPlayerEntity p,EntityAttribute attribute,UUID id,double value,
+                                 EntityAttributeModifier.Operation operation) {
+        var instance=p.getAttributeInstance(attribute);
+        if(instance==null) return;
+        var old=instance.getModifier(id);
         if(old!=null && old.getValue()==value) return;
-        if(old!=null) speed.removeModifier(SOUL_SPEED_ID);
-        if(value>0) speed.addTemporaryModifier(new EntityAttributeModifier(SOUL_SPEED_ID,
-            "Armor Echo soul speed",value,EntityAttributeModifier.Operation.MULTIPLY_BASE));
+        if(old!=null) instance.removeModifier(id);
+        if(value>0) instance.addTemporaryModifier(new EntityAttributeModifier(id,"Armor Echo equipment",value,operation));
     }
 
     void reset(ServerPlayerEntity p) {
         Arrays.fill(enchantments,null);
+        Arrays.fill(trimTags,null);
         gear=ArmorEnchants.NONE;
+        trims=Trims.NONE;
         counterTarget=null;
-        updateSpeed(p);
+        updateModifiers(p);
     }
 
     void tickTimers() {
@@ -77,6 +98,7 @@ public final class EnchantmentEffects {
         if(counterDelay>0) counterDelay--;
         if(landDelay>0) landDelay--;
         if(diveDelay>0) diveDelay--;
+        if(arcDelay>0) arcDelay--;
     }
 
     static boolean allowDamage(LivingEntity victim,DamageSource source,float amount) {
@@ -85,10 +107,11 @@ public final class EnchantmentEffects {
             source.isOf(DamageTypes.THORNS) || source.isIn(DamageTypeTags.BYPASSES_SHIELD) ||
             p.timeUntilRegen>10 || p.blockedByShield(source)) return true;
         Echo e=active(p);
-        if(e==null || e.effects.guardDelay>0 || e.effects.gear.protection()==0 ||
-            !Combat.enemy(p,attacker,6) || p.getRandom().nextInt(100)>=e.effects.gear.blockPercent()) return true;
+        if(e==null || e.effects.guardDelay>0) return true;
+        int chance=e.effects.gear.blockPercent()+e.effects.trims.blockPercent();
+        if(chance==0 || !Combat.enemy(p,attacker,6) || p.getRandom().nextInt(100)>=chance) return true;
         e.effects.guardDelay=20;
-        shield(p,e.type,attacker.getBoundingBox().getCenter());
+        shield(p,e,attacker.getBoundingBox().getCenter());
         return false;
     }
 
@@ -101,15 +124,15 @@ public final class EnchantmentEffects {
         if(e==null || e.effects.gear.projectile()==0 ||
                 p.getRandom().nextInt(100)>=e.effects.gear.interceptPercent()) return false;
         projectile.discard();
-        shield(p,e.type,projectile.getPos());
+        shield(p,e,projectile.getPos());
         return true;
     }
 
-    private static void shield(ServerPlayerEntity p,Aspect a,Vec3d from) {
+    private static void shield(ServerPlayerEntity p,Echo e,Vec3d from) {
         Vec3d center=p.getBoundingBox().getCenter();
         Vec3d point=center.add(from.subtract(center).normalize().multiply(.72));
         var w=p.getServerWorld();
-        w.spawnParticles(Combat.dust(a),point.x,point.y,point.z,18,.18,.3,.18,.04);
+        w.spawnParticles(Combat.dust(e.color()),point.x,point.y,point.z,18,.18,.3,.18,.04);
         w.spawnParticles(ParticleTypes.ENCHANTED_HIT,point.x,point.y,point.z,7,.17,.25,.17,.1);
         Echo.sound(p,SoundEvents.ITEM_SHIELD_BLOCK,1.25f);
     }

@@ -13,6 +13,8 @@ import org.joml.Matrix4f;
 // Each joint has its own local frame. Coordinates are in sixteenths of a block.
 class Spirit {
     int alpha=244;
+    int accent;
+    int energy(int fallback) {return accent==0?fallback:accent;}
     private int soulAlpha;
     static Identifier atlas;
     static final int[] BOTH={-1,1};
@@ -137,6 +139,7 @@ class Spirit {
     // Thin overlapping light, kept on the same depth-tested layer as the model.
     void glow(float x,float y,float z,float radius,int rgb,int strength) {
         if(!detail || radius<=0 || alpha==0) return;
+        rgb=energy(rgb);
         var mat=m.peek().getPositionMatrix();
         int a=alpha*strength/255;
         vertex(mat,x-radius,y-radius,z,rgb,a,.502f,.998f);
@@ -188,6 +191,7 @@ class Spirit {
     // edge-on without the cost of a stack of translucent boxes.
     void streak(float length,float radius,int color) {
         if(length<=0 || radius<=0 || alpha<=0) return;
+        color=energy(color);
         var mat=m.peek().getPositionMatrix();
         for(int s:BOTH) for(int i=0;i<2;i++) {
             float dx=i==0?s*radius:0,dy=i==1?s*radius:0;

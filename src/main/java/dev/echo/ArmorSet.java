@@ -1,0 +1,89 @@
+package dev.echo;
+
+import java.util.UUID;
+import net.minecraft.entity.attribute.EntityAttribute;
+import net.minecraft.entity.attribute.EntityAttributeModifier;
+import net.minecraft.entity.attribute.EntityAttributeModifier.Operation;
+import static net.minecraft.entity.attribute.EntityAttributes.*;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.server.network.ServerPlayerEntity;
+
+/** The mask is the single source of truth for skill gates, enchantments and trims. */
+record ArmorSet(Aspect aspect,int mask) {
+    static final ArmorSet EMPTY=new ArmorSet(null,0);
+    static final String[] SLOT_NAMES={"头","胸","腿","足"};
+    static final int[] PRIORITY={1,2,0,3};
+    private static final int[] REQUIRED={2,3,3,4};
+    private static final UUID PASSIVE_ID=UUID.fromString("155c052d-7f7d-4c72-8ad5-dcc1075d7e52");
+
+    static ArmorSet worn(PlayerEntity player) {
+        if(!player.isAlive() || player.isSpectator()) return EMPTY;
+        Aspect[] pieces=new Aspect[4];
+        for(int i=0;i<4;i++) {
+            var slot=Aspect.SLOTS[i];
+            pieces[i]=Aspect.piece(player.getEquippedStack(slot),slot);
+        }
+        Aspect best=null;
+        int bestMask=0,seen=0;
+        // A tie resolves to one material. Nothing from the other slots is inherited.
+        for(int index:PRIORITY) {
+            if(pieces[index]==null || (seen & 1<<index)!=0) continue;
+            int slots=0;
+            for(int j=0;j<4;j++) if(pieces[j]==pieces[index]) slots|=1<<j;
+            seen|=slots;
+            if(Integer.bitCount(slots)>Integer.bitCount(bestMask)) {
+                best=pieces[index];
+                bestMask=slots;
+            }
+        }
+        return best==null?EMPTY:new ArmorSet(best,bestMask);
+    }
+
+    int pieces() {return Integer.bitCount(mask);}
+    boolean includes(int slot) {return (mask & 1<<slot)!=0;}
+    static int required(int skill) {return REQUIRED[skill];}
+    boolean allows(int skill) {return pieces()>=required(skill);}
+    String stage() {
+        return switch(pieces()) {
+            case 1 -> "被动";
+            case 2 -> "局部显现";
+            case 3 -> "完整显现";
+            case 4 -> "完整共鸣";
+            default -> "未装备";
+        };
+    }
+
+    enum Passive {
+        LIGHT(GENERIC_MOVEMENT_SPEED,.03,Operation.MULTIPLY_BASE,"移速 +3%"),
+        QUICK(GENERIC_ATTACK_SPEED,.04,Operation.MULTIPLY_BASE,"攻击速度 +4%"),
+        PLATE(GENERIC_ARMOR,1,Operation.ADDITION,"护甲 +1"),
+        LUCK(GENERIC_LUCK,1,Operation.ADDITION,"幸运 +1"),
+        HARD(GENERIC_ARMOR_TOUGHNESS,1,Operation.ADDITION,"盔甲韧性 +1"),
+        HEAVY(GENERIC_KNOCKBACK_RESISTANCE,.05,Operation.ADDITION,"抗击退 +5%");
+
+        final EntityAttribute attribute;
+        final EntityAttributeModifier modifier;
+        final String label;
+        Passive(EntityAttribute attribute,double amount,Operation op,String label) {
+            this.attribute=attribute;
+            this.modifier=new EntityAttributeModifier(PASSIVE_ID,"Armor Echo passive",amount,op);
+            this.label=label;
+        }
+        void apply(ServerPlayerEntity player,boolean enabled) {
+            var instance=player.getAttributeInstance(attribute);
+            if(instance==null) return;
+            if(enabled && instance.getModifier(PASSIVE_ID)==null) instance.addTemporaryModifier(modifier);
+            if(!enabled) instance.removeModifier(PASSIVE_ID);
+        }
+    }
+    Passive passive() {
+        return switch(aspect) {
+            case LEAF -> Passive.LIGHT;
+            case CHAIN -> Passive.QUICK;
+            case IRON -> Passive.PLATE;
+            case GOLD -> Passive.LUCK;
+            case GEM -> Passive.HARD;
+            case ASH -> Passive.HEAVY;
+        };
+    }
+}

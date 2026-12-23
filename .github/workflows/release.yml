@@ -73,4 +73,4 @@ jobs:
         run: |
           gh release create "$TAG" "$JAR" --verify-tag --generate-notes \
             --title "甲胄回响 $TAG · Fabric $MC" \
-            --notes "请安装 Minecraft Java 版 $MC、Fabric Loader 和匹配的 Fabric API。将下方模组 JAR 放入 mods 文件夹，升级时先移出旧版。穿齐同材质盔甲后按 R 召唤，按 K 查看技能。"
+            --notes "请安装 Minecraft Java 版 $MC、Fabric Loader 和匹配的 Fabric API。将下方模组 JAR 放入 mods 文件夹，升级时先移出旧版并同步更新客户端与服务器。穿戴两件同材质盔甲后按 R 召唤，三件解锁 X、C，四件解锁 V。按 K 查看共鸣、附魔与纹饰。"

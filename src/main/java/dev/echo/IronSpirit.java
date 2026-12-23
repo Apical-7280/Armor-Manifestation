@@ -6,7 +6,7 @@ import net.minecraft.util.math.*;
 import org.joml.Quaternionf;
 
 // Independent full-body rig. Local +Z is forward, origin is the chest bearing.
-final class IronSpirit extends Spirit {
+final class IronSpirit extends TrimmedSpirit {
     static final int PLATE=0xeee8d6, EDGE=0xfff7e1, STEEL=0x999fa3, SHAFT=0x414957,
         JOINT=0x232736, BRASS=0xc68138, FIRE=0xff7916, HOT=0xffdf74, VINE=0x477352;
     final WorldRenderContext ctx;
@@ -24,6 +24,7 @@ final class IronSpirit extends Spirit {
     void roll(float a) {m.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(a));}
 
     void render(PlayerEntity p,Vec3d pos,EchoClient.View v,float time,boolean first) {
+        equipment(v);
         detail=first || pos.lengthSquared()<22*22;
         rank=Aspect.tier(v.xp);
         float t=(time-v.start)*(v.basic?2:1);
@@ -146,11 +147,18 @@ final class IronSpirit extends Spirit {
         m.pop();
     }
     void figure(float time,float t,float charge,float crash,float rush,float guard) {
-        body(time,charge,crash);
+        if(partial) focusCore(time,rush,FIRE);
+        else body(time,charge,crash);
         for(int side:BOTH) {
-            leg(side,charge,crash,rush,time);
+            if(partial) {
+                joint(side*12,2,0,side*13);
+                plate(0,0,0,6.15f,4.1f,6.44f,.65f,STEEL);
+                box(0,1.1f,0,6.5f,.67f,6.77f,PLATE);
+                gem(0,0,3.27f,2.34f,BRASS);gem(0,0,4.03f,1.54f,energy(FIRE));m.pop();
+            } else leg(side,charge,crash,rush,time);
             arm(side,t,rush,charge,crash,guard);
         }
+        ornaments(Aspect.IRON,time);
     }
 
     void body(float time,float lift,float crash) {
@@ -398,7 +406,7 @@ final class IronSpirit extends Spirit {
         if(r<.12f) return;
         m.push();turn(rotation);
         joint(0,h,0,0);pitch(90);
-        ring(r,width*1.29f,48,HOT,1);
+        ring(r,width*1.29f,48,energy(HOT),1);
         for(int i=0;i<4;i++) arc(r+.11f,width*.65f,10,i*TAU/4,1.22f,WHITE,true);
         m.pop();
         for(int j=0;j<12;j++) {
@@ -410,7 +418,7 @@ final class IronSpirit extends Spirit {
     }
     void quake(Vec3d pos,float t,boolean ult) {
         m.push();m.translate(pos.x,pos.y+.1,pos.z);
-        float span=ult?6:4;
+        float span=(float)trims.reach(ult?6:4);
         for(int i=0;i<(ult?3:2);i++) {
             float a=(t-i*2.6f)/12;
             if(a<0 || a>=1) continue;

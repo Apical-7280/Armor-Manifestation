@@ -1,7 +1,6 @@
 package dev.echo;
 
 import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.*;
 
 enum Aspect {
@@ -29,19 +28,21 @@ enum Aspect {
         this.material=material; this.name=name; this.light=light; this.shell=shell;
         this.range=range; this.power=power; this.basic=basic; this.skills=skills;
     }
-    static Aspect worn(PlayerEntity p) {
-        for (Aspect a:values()) {
-            boolean full=true;
-            for (EquipmentSlot s:SLOTS) {
-                Item i=p.getEquippedStack(s).getItem();
-                if (!(i instanceof ArmorItem armor) || armor.getMaterial()!=a.material || armor.getSlotType()!=s) {
-                    full=false;
-                    break;
-                }
-            }
-            if(full) return a;
-        }
+    private static final Aspect[] ALL=values();
+    static Aspect piece(ItemStack stack,EquipmentSlot slot) {
+        if(stack.isEmpty() || !(stack.getItem() instanceof ArmorItem armor) || armor.getSlotType()!=slot) return null;
+        for(Aspect a:ALL) if(armor.getMaterial()==a.material) return a;
         return null;
+    }
+    String armorName() {
+        return switch(this) {
+            case LEAF -> "皮革";
+            case CHAIN -> "锁链";
+            case IRON -> "铁";
+            case GOLD -> "金";
+            case GEM -> "钻石";
+            case ASH -> "下界合金";
+        };
     }
     static int tier(int xp) { return xp>=120 ? 2 : xp>=30 ? 1 : 0; }
     static String progress(int xp) {

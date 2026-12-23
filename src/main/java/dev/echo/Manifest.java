@@ -10,9 +10,10 @@ final class Manifest extends ManifestEffects {
     Manifest(WorldRenderContext ctx) {super(ctx);}
 
     void draw(PlayerEntity p,Vec3d pos,EchoClient.View state,float time,boolean first) {
+        equipment(state);
         age=Math.max(0,time-state.start);t=time;slot=state.action;
         if(state.basic) age*=1.6f;
-        light=state.a.light;rank=Aspect.tier(state.xp);
+        light=energy(state.a.light);rank=Aspect.tier(state.xp);
         float end=switch(slot){case 0->14;case 1->19;case 2->25;default->32;};
         fade=1-ramp(end*.55f,end);
         float power=ramp(0,slot==3?9:3)*fade;
@@ -60,7 +61,8 @@ final class Manifest extends ManifestEffects {
         yaw(-facing);
         float scale=grow/15;
         m.scale(scale,scale,scale);
-        switch(aspect) {
+        if(partial) fragments(aspect);
+        else switch(aspect) {
             case LEAF -> ranger();
             case CHAIN -> jailer();
             case GOLD -> oracle();
@@ -68,7 +70,69 @@ final class Manifest extends ManifestEffects {
             case ASH -> titan();
             default -> {}
         }
+        ornaments(aspect,t);
         pop();
+    }
+
+    // Two pieces manifest just the weapon and its hands. Each animated weapon
+    // still updates the same attachment point used by the full rig's attacks.
+    private void fragments(Aspect aspect) {
+        focusCore(t,z,aspect.light);
+        switch(aspect) {
+            case LEAF -> {
+                float pull=z*(1-ramp(4,7));
+                joint(-6+4*z,1+2*z,5+7*z,18-18*z);
+                yaw(-32+32*z);
+                rod(0,-.5f,-1,2,-2,-6,2.22f,HIDE);
+                plate(0,0,0,2.94f,2.86f,3,.45f,HIDE);
+                box(1.45f,-1.57f,-4,2.69f,2.6f,1.06f,COPPER);
+                bow(pull);pop();
+                joint(5-7*z,1+2*z,3+7*z-8*pull,-25);
+                plate(0,0,0,2.65f,2.72f,2.6f,.38f,HIDE);
+                rod(0,0,-.7f,4,-2,-4,2.2f,PINE);
+                gem(1.6f,-.62f,-.83f,1.31f,MINT);pop();
+            }
+            case CHAIN -> {
+                for(int side:BOTH) {
+                    float reach=side<0?z:0;
+                    for(int i=0;i<4;i++) {
+                        float q=(i+1)/5f;
+                        joint(side*(3+q*(8-4*reach)),1-3*sin(q*3.14f),q*(3+16*reach),side*75);
+                        yaw(i%2==0?0:64);link(1.1f,i%2==0?SILVER:LILAC);pop();
+                    }
+                    joint(side*(11-4*reach),0,3+16*reach,side*(20+8*sin(t*.1f)));
+                    pitch(-94*reach);hook(side);pop();
+                }
+            }
+            case GOLD -> {
+                joint(0,-2+sin(t*.12f)+3*z,6+3*z,0);pitch(-21+13*z);
+                for(int side:BOTH) {
+                    rod(side*6,-2,0,side*9,-4,-4,2.4f,WINE);
+                    plate(side*6,-2,0,2.88f,2.65f,3,.4f,SUN);
+                    for(int j=0;j<3;j++) box(side*(5.3f+j*.65f),-1,1.5f,.56f,1.92f,.77f,IVORY);
+                }
+                tome(.72f+.28f*z);pop();
+            }
+            case GEM -> {
+                joint(-6,-1+4*z,5+3*z,0);pitch(16-16*z);
+                shard(0,0,-6,2.98f,4,SEA);barrel(z);pop();
+                joint(7,0,2,t*2);
+                ring(3.2f,.48f,6,ICE,1);shard(0,0,0,1.92f,3.64f,SEA);
+                gem(0,0,2,1.84f,WHITE);pop();
+            }
+            case ASH -> {
+                float strike=slot==0?(ramp(0,4)*55-ramp(4,9)*138)*fade:0;
+                joint(-7+4*z,-5+6*z,4+6*z,25+strike);
+                pitch(10+38*z);
+                rod(0,0,0,-3,-1,-7,3.7f,BASALT);
+                plate(0,-1,0,5,4,4,.72f,NIGHT);
+                box(-1.76f,-.65f,-4,4.8f,4.6f,1,LAVA);
+                sword();pop();
+                joint(7,-2+z*4,3,t*2);
+                shard(0,0,0,2.56f,4,LAVA);gem(0,0,2.26f,1.68f,HOT);pop();
+            }
+            default -> {}
+        }
     }
 
     // Stag mask, asymmetrical mantle, laced boots and a recurved longbow.

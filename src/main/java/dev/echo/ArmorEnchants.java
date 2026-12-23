@@ -18,10 +18,12 @@ record ArmorEnchants(int protection, int fire, int blast, int projectile, int th
         return Math.max(0,Math.min(enchantment.getMaxLevel(),map.getOrDefault(enchantment,0)));
     }
 
-    static ArmorEnchants read(PlayerEntity p) {
+    static ArmorEnchants read(PlayerEntity p,ArmorSet set) {
         int protection=0,fire=0,blast=0,projectile=0,thorns=0,unbreaking=0,mending=0;
         int feather=0,depth=0,soul=0,frost=0;
-        for(EquipmentSlot slot:Aspect.SLOTS) {
+        for(int i=0;i<Aspect.SLOTS.length;i++) {
+            if(!set.includes(i)) continue;
+            EquipmentSlot slot=Aspect.SLOTS[i];
             var stack=p.getEquippedStack(slot);
             if(!stack.hasEnchantments()) continue;
             var enchantments=EnchantmentHelper.get(stack);

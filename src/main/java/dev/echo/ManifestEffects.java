@@ -7,7 +7,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 // Camera-relative spell geometry shared by the five non-mechanical rigs.
-abstract class ManifestEffects extends Spirit {
+abstract class ManifestEffects extends TrimmedSpirit {
     final WorldRenderContext ctx;
     static final int MINT=0x76ffc4, PINE=0x175646, HIDE=0x98532e, COPPER=0xe69448,
         SILVER=0xb4bccd, NIGHT=0x282438, LILAC=0xb98aff, SUN=0xffbc29, IVORY=0xfff1c3,
@@ -109,6 +109,10 @@ abstract class ManifestEffects extends Spirit {
         m.push();
         m.translate(pos.x,pos.y,pos.z);
         yaw(-angle);
+        if(slot>=1 && slot<=3) {
+            float reach=(float)trims.reach(1);
+            m.scale(reach,1,reach);
+        }
         if(slot==4) summon(travel);
         else switch(state.a) {
             case LEAF -> forest(travel,first);

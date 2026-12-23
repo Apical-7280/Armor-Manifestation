@@ -57,6 +57,7 @@ final class Manifest extends Spirit {
     }
     void draw(PlayerEntity p,Vec3d pos,EchoClient.View state,float time,boolean first) {
         age=Math.max(0,time-state.start);t=time;slot=state.action;
+        if(state.basic) age*=1.6f;
         light=state.a.light;rank=Aspect.tier(state.xp);
         float end=switch(slot){case 0->14;case 1->19;case 2->25;default->32;};
         fade=1-ramp(end*.55f,end);
@@ -74,7 +75,7 @@ final class Manifest extends Spirit {
         if(fade>0) effects(pos,anchor,angle,state,first);
         alpha=255;
         if(first) {
-            if(slot<4 && power>0 && (z==0 || target==null ||
+            if(!state.basic && slot<4 && power>0 && (z==0 || target==null ||
                p.getRotationVec(1).dotProduct(target.getPos().subtract(p.getPos()))>0)) hands(state.a,power);
             return;
         }

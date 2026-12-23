@@ -75,6 +75,57 @@ final class Combat {
     static double facing(ServerPlayerEntity p, LivingEntity m) {
         return p.getRotationVec(1).dotProduct(m.getBoundingBox().getCenter().subtract(p.getEyePos()).normalize());
     }
+    static boolean inFan(ServerPlayerEntity p,LivingEntity m) {
+        Vec3d delta=m.getPos().subtract(p.getPos()).multiply(1,0,1);
+        return delta.horizontalLengthSquared()<.0001 ||
+            Vec3d.fromPolar(0,p.getYaw()).dotProduct(delta.normalize())>=.45;
+    }
+    static void burn(LivingEntity m,int seconds) {
+        if(m.isFireImmune() || m.hasStatusEffect(StatusEffects.FIRE_RESISTANCE) || m.isWet())
+            buff(m,StatusEffects.SLOWNESS,seconds*10,1);
+        else m.setOnFireFor(seconds);
+    }
+    // Keep vanilla damage immunity, but let a follow-up skill apply its control effect.
+    static boolean skillHit(ServerPlayerEntity p,LivingEntity m,Aspect a,float damage) {
+        boolean recent=m.hurtTime>0 && m.timeUntilRegen>10 &&
+            !m.isInvulnerableTo(p.getDamageSources().playerAttack(p));
+        return hit(p,m,a,damage) || (recent && (a==Aspect.CHAIN || a==Aspect.ASH));
+    }
+    static void basic(ServerPlayerEntity p,Echo e,LivingEntity m,boolean auto) {
+        var a=e.type;
+        var w=p.getServerWorld();
+        Vec3d point=m.getBoundingBox().getCenter();
+        if(!auto) w.spawnParticles(dust(a),point.x,point.y,point.z,9,.22,.28,.22,.02);
+        switch(a) {
+            case LEAF -> {
+                buff(m,StatusEffects.GLOWING,60,0);
+                buff(p,StatusEffects.SPEED,30,0);
+            }
+            case CHAIN -> buff(m,StatusEffects.SLOWNESS,35,1);
+            case IRON -> push(p,m,.14,.27);
+            case GOLD -> buff(m,StatusEffects.WEAKNESS,45,0);
+            case GEM -> {
+                var bounce=w.getEntitiesByClass(MobEntity.class,m.getBoundingBox().expand(4),
+                        t->t!=m && t.squaredDistanceTo(m)<=16 && enemy(p,t,a.range) && m.canSee(t))
+                    .stream().min(Comparator.comparingDouble(t->m.squaredDistanceTo(t)));
+                if(bounce.isPresent()) {
+                    var other=bounce.get();
+                    beam(w,point,other.getBoundingBox().getCenter(),a);
+                    other.damage(p.getDamageSources().playerAttack(p),2);
+                } else buff(m,StatusEffects.SLOWNESS,25,0);
+            }
+            case ASH -> burn(m,2);
+        }
+        Echo.sound(p,switch(a) {
+            case LEAF -> SoundEvents.ENTITY_ARROW_SHOOT;
+            case CHAIN -> SoundEvents.BLOCK_CHAIN_HIT;
+            case IRON -> SoundEvents.ENTITY_IRON_GOLEM_ATTACK;
+            case GOLD -> SoundEvents.BLOCK_BELL_USE;
+            case GEM -> SoundEvents.BLOCK_AMETHYST_BLOCK_HIT;
+            case ASH -> SoundEvents.ITEM_FIRECHARGE_USE;
+        },1.45f);
+        e.restore((auto?3:5)+(a==Aspect.GOLD?2:0));
+    }
     static int cast(ServerPlayerEntity p,Echo e,int slot,boolean auto) {
         Aspect a=e.type;
         ServerWorld w=p.getServerWorld();
@@ -88,13 +139,19 @@ final class Combat {
         List<LivingEntity> foes=w.getEntitiesByClass(LivingEntity.class,p.getBoundingBox().expand(r),m->enemy(p,m,r));
         foes.sort(Comparator.comparingDouble(m->p.squaredDistanceTo(m)));
         if(slot==0) {
+            if(auto) foes.removeIf(t->t.timeUntilRegen>10);
             if(foes.isEmpty()) return -1;
             LivingEntity m=auto?foes.get(0):foes.stream()
                 .filter(t->facing(p,t)>.82 || p.squaredDistanceTo(t)<4)
                 .max(Comparator.comparingDouble(t->facing(p,t))).orElse(null);
             if(m==null) return -1;
             float damage=(a.power+rank)*(auto?.55f:1f);
-            if(hit(p,m,a,damage) && !auto) {
+            if(auto) {
+                if(!hit(p,m,a,damage)) return -1;
+                basic(p,e,m,true);
+                return m.getId();
+            }
+            if(skillHit(p,m,a,damage)) {
                 switch(a) {
                     case LEAF -> {
                         buff(m,StatusEffects.GLOWING,120,0);
@@ -113,16 +170,16 @@ final class Combat {
                         if(rank==2) buff(p,StatusEffects.RESISTANCE,24,0);
                     }
                     case ASH -> {
-                        m.setOnFireFor(3);
+                        burn(m,3);
                         if(rank==2) buff(p,StatusEffects.FIRE_RESISTANCE,60,0);
                     }
                     case GEM -> {if(rank==2) buff(m,StatusEffects.SLOWNESS,50,1);}
                 }
             }
-            Echo.sound(p,a.range>6?SoundEvents.BLOCK_AMETHYST_BLOCK_HIT:SoundEvents.ENTITY_IRON_GOLEM_ATTACK,auto?1.3f:1f);
+            Echo.sound(p,a.range>6?SoundEvents.BLOCK_AMETHYST_BLOCK_HIT:SoundEvents.ENTITY_IRON_GOLEM_ATTACK,1f);
             return m.getId();
         }
-        if(slot==1 && a==Aspect.ASH) foes.removeIf(m->facing(p,m)<.45);
+        if(slot==1 && a==Aspect.ASH) foes.removeIf(m->!inFan(p,m));
         int limit=a==Aspect.GEM && slot==1?3:8;
         if(foes.size()>limit) foes=foes.subList(0,limit);
         e.marks=foes.stream().mapToInt(Entity::getId).toArray();
@@ -160,7 +217,8 @@ final class Combat {
                 else buff(p,StatusEffects.FIRE_RESISTANCE,duration+120,0);
             }
         } else {
-            if(foes.isEmpty()) return -1;
+            if(a==Aspect.CHAIN && slot==2) buff(p,StatusEffects.RESISTANCE,60+rank*10,0);
+            else if(foes.isEmpty()) return -1;
             boolean ult=slot==3;
             for(var m:foes) {
                 switch(a) {
@@ -175,7 +233,7 @@ final class Combat {
                         if(hit(p,m,a,(ult?11:5)+rank)) push(p,m,ult?.7:.4,ult?.63:.36);
                     }
                     case ASH -> {
-                        if(hit(p,m,a,(ult?9:5)+rank)) m.setOnFireFor(ult?5:3);
+                        if(skillHit(p,m,a,(ult?9:5)+rank)) burn(m,ult?5:3);
                     }
                     case GEM -> {
                         hit(p,m,a,(ult?10:5)+rank);

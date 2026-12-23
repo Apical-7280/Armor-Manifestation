@@ -23,7 +23,7 @@ public final class EchoClient implements ClientModInitializer {
     static class View {
         Aspect a;
         int xp,sp,last,action=4,start,target;
-        boolean auto;
+        boolean auto,basic;
         Vec3d impact;
         int impactStart;
         boolean ultimate;
@@ -46,11 +46,18 @@ public final class EchoClient implements ClientModInitializer {
                 if(type<0) {views.remove(id);return;}
                 View v=views.computeIfAbsent(id,k->new View());
                 v.a=Aspect.values()[type]; v.auto=auto; v.xp=xp; v.sp=sp; v.cd=cd; v.last=clock;
-                if(origin!=null) {
+                if(action==Echo.BASIC) {
+                    // A short assist must not interrupt a longer skill animation.
+                    if(v.action>=1 && v.action<=3 && clock-v.start<(v.action==3?32:v.action==2?25:19)) return;
+                    if(v.action==0 && !v.basic && clock-v.start<14) return;
+                    v.basic=true;
+                    v.action=0; v.start=clock; v.target=target; v.marks=marks;
+                } else if(origin!=null) {
+                    v.basic=false;
                     v.impact=origin; v.impactStart=clock; v.ultimate=action==6;
                     v.action=v.ultimate?3:1;
                     v.start=clock-(v.ultimate?Echo.FALL:Echo.SLAM);
-                } else if(action>=0) {v.action=action; v.start=clock; v.target=target; v.marks=marks;}
+                } else if(action>=0) {v.basic=false; v.action=action; v.start=clock; v.target=target; v.marks=marks;}
             });
         });
         ClientPlayConnectionEvents.DISCONNECT.register((h,c)->views.clear());
@@ -97,8 +104,8 @@ public final class EchoClient implements ClientModInitializer {
         int color=0xff000000|v.a.light;
         int y=9,w=detail?211:170;
         var font=c.textRenderer;
-        d.fill(7,y-3,7+w,y+(detail?99:43),0xb5090e1e);
-        d.fill(7,y-3,9,y+(detail?99:43),color);
+        d.fill(7,y-3,7+w,y+(detail?127:43),0xb5090e1e);
+        d.fill(7,y-3,9,y+(detail?127:43),color);
         d.drawTextWithShadow(font,v.a.name+"  "+Aspect.progress(v.xp),14,y,color);
         d.drawTextWithShadow(font,key(1)+" "+(v.auto?"自主":"手动"),w-35,y,0xffeeeeff);
         d.fill(14,y+14,w-39,y+18,0xff344052);
@@ -111,6 +118,10 @@ public final class EchoClient implements ClientModInitializer {
             d.drawTextWithShadow(font,s,14+(detail?0:i*40),y+27+(detail?i*14:0),
                 t>0?0xff929db0:v.sp<Aspect.COST[i]?0xffdf977e:0xfff3f7ff);
         }
-        if(detail) d.drawTextWithShadow(font,key(0)+" 收回   "+key(6)+" 折叠   射程 "+v.a.range+" 格",14,y+85,color);
+        if(detail) {
+            d.drawTextWithShadow(font,"普攻  "+v.a.basic,14,y+85,color);
+            d.drawTextWithShadow(font,"回能  近战 +5  自主 +3  击杀 +12  静蹲加速",14,y+99,0xffcbd7e8);
+            d.drawTextWithShadow(font,key(0)+" 收回   "+key(6)+" 折叠   射程 "+v.a.range+" 格",14,y+113,color);
+        }
     }
 }

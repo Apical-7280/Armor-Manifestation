@@ -26,6 +26,7 @@ final class IronSpirit extends Spirit {
     void render(PlayerEntity p,Vec3d pos,EchoClient.View v,float time,boolean first) {
         rank=Aspect.tier(v.xp);
         float t=time-v.start;
+        if(v.basic) t*=2;
         int act=v.action;
         boolean ult=act==3, slam=ult||act==1;
         float hit=ult?Echo.FALL:Echo.SLAM;
@@ -89,6 +90,7 @@ final class IronSpirit extends Spirit {
             alpha=255;m.pop();
         }
         if(first) {
+            if(v.basic) return;
             if(rush>0 && target!=null && p.getRotationVec(1).dotProduct(target.getPos().subtract(p.getPos()))<0) return;
             if(rush+charge+crash+guard>0) hands(t,rush,charge,crash,guard);
             return;

@@ -22,11 +22,12 @@ processResources {
 }
 
 if (project.hasProperty('smoke')) {
+    def testClient = project.property('smoke') == 'combat' ? 'CombatSmoke' : 'Smoke'
     sourceSets.main.java.srcDir 'src/smoke/java'
     processResources {
-        inputs.property 'smoke', true
+        inputs.property 'smoke', testClient
         filesMatching('fabric.mod.json') {
-            filter { line -> line.replace('"dev.echo.EchoClient"', '"dev.echo.EchoClient", "dev.echo.Smoke"') }
+            filter { line -> line.replace('"dev.echo.EchoClient"', '"dev.echo.EchoClient", "dev.echo.' + testClient + '"') }
         }
     }
 }

@@ -28,15 +28,18 @@ public class Smoke implements ClientModInitializer {
         for(var i:Registries.ITEM) if(i instanceof ArmorItem armor && armor.getMaterial()==a.material)
             p.equipStack(armor.getSlotType(),new ItemStack(i));
     }
+    boolean ready(net.minecraft.client.MinecraftClient c) {
+        if(!started && c.currentScreen instanceof TitleScreen && c.getOverlay()==null) {
+            started=true;
+            c.createIntegratedServerLoader().createAndStart("EchoTest"+System.currentTimeMillis(),
+                new LevelInfo("Test",GameMode.CREATIVE,false,Difficulty.NORMAL,true,new GameRules(),DataConfiguration.SAFE_MODE),
+                new GeneratorOptions(234,false,false), r->r.get(RegistryKeys.WORLD_PRESET).get(WorldPresets.FLAT).createDimensionsRegistryHolder());
+        }
+        return c.player!=null && c.getServer()!=null && c.currentScreen==null;
+    }
     public void onInitializeClient() {
         ClientTickEvents.END_CLIENT_TICK.register(c->{
-            if(!started && c.currentScreen instanceof TitleScreen && c.getOverlay()==null) {
-                started=true;
-                c.createIntegratedServerLoader().createAndStart("EchoTest"+System.currentTimeMillis(),
-                    new LevelInfo("Test",GameMode.CREATIVE,false,Difficulty.NORMAL,true,new GameRules(),DataConfiguration.SAFE_MODE),
-                    new GeneratorOptions(234,false,false), r->r.get(RegistryKeys.WORLD_PRESET).get(WorldPresets.FLAT).createDimensionsRegistryHolder());
-            }
-            if(c.player==null || c.getServer()==null || c.currentScreen!=null) return;
+            if(!ready(c)) return;
             int n=++ticks;
             var s=c.getServer();
             if(n==5) {

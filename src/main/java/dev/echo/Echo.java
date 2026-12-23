@@ -15,16 +15,17 @@ import net.minecraft.util.Identifier;
 import net.minecraft.util.math.Vec3d;
 
 public final class Echo implements ModInitializer {
-    static final Identifier INPUT=new Identifier("armor_echo","input_v2"), STATE=new Identifier("armor_echo","state_v2");
+    static final Identifier INPUT=new Identifier("armor_echo","input_v3"), STATE=new Identifier("armor_echo","state_v3");
     static final Map<UUID,Echo> sessions=new HashMap<>();
     ArmorSet set=ArmorSet.EMPTY;
-    Aspect type;
+    Aspect type,preferred;
     boolean auto;
     int xp, sp=100, nextAuto, lastInput=-1, comboTicks, summonDelay;
     int observedAttack, basicDelay, killDelay, focusTicks;
     Vec3d focusPos;
     final int[] cd=new int[4];
     final EnchantmentEffects effects=new EnchantmentEffects();
+    final SpecialPowers powers=new SpecialPowers();
     LivingEntity combo;
     static final int[] NO_MARKS=new int[0];
     int[] marks=NO_MARKS;
@@ -34,12 +35,16 @@ public final class Echo implements ModInitializer {
     net.minecraft.server.world.ServerWorld castWorld;
 
     @Override public void onInitialize() {
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register(SpecialGuard::allowDamage);
+        ServerLivingEntityEvents.ALLOW_DEATH.register(SpecialGuard::allowDeath);
         ServerLivingEntityEvents.ALLOW_DAMAGE.register(EnchantmentEffects::allowDamage);
         ServerLivingEntityEvents.AFTER_DEATH.register((victim,source)->{
             if(victim instanceof ServerPlayerEntity player) {
                 Echo dead=sessions.get(player.getUuid());
                 if(dead!=null) {
+                    dead.preferred=null;
                     if(dead.type!=null) dead.dismiss(player);
+                    else dead.send(player,player,-1,0);
                     dead.changeSet(player,ArmorSet.EMPTY);
                 }
                 return;
@@ -57,7 +62,7 @@ public final class Echo implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(INPUT,(server,p,handler,b,reply)->{
             if(b.readableBytes()!=1) return;
             int key=b.readUnsignedByte();
-            if(key>5) return;
+            if(key>6) return;
             server.execute(()->{
                 if(p.isDisconnected() || server.getPlayerManager().getPlayer(p.getUuid())!=p) return;
                 Echo e=session(p);
@@ -88,8 +93,8 @@ public final class Echo implements ModInitializer {
 
     private void changeSet(ServerPlayerEntity p,ArmorSet next) {
         if(set.aspect()!=next.aspect()) {
-            if(set.aspect()!=null) set.passive().apply(p,false);
-            if(next.aspect()!=null) next.passive().apply(p,true);
+            if(set.aspect()!=null && !set.special()) set.passive().apply(p,false);
+            if(next.aspect()!=null && !next.special()) next.passive().apply(p,true);
         }
         set=next;
     }
@@ -97,11 +102,20 @@ public final class Echo implements ModInitializer {
     // Also run on input and incoming damage: equipment can change in between
     // end-of-tick snapshots, including when an armor piece breaks.
     void updateEquipment(ServerPlayerEntity p) {
-        ArmorSet next=ArmorSet.worn(p);
+        boolean lostChoice=preferred!=null && !preferred.equipped(p);
+        if(lostChoice) preferred=null;
+        ArmorSet next=ArmorSet.resolve(p,type!=null && type.special()?type:preferred);
         boolean changed=!next.equals(set);
         if(changed) changeSet(p,next);
-        if(type==null) return;
+        if(type==null) {
+            if(lostChoice) send(p,p,-1,0);
+            return;
+        }
         if(set.aspect()!=type || !set.allows(0)) {dismiss(p);return;}
+        if(type.special()) {
+            if(powers.world!=p.getServerWorld()) dismiss(p);
+            return;
+        }
         boolean updated=effects.refresh(p,set);
         if(windup>0 && !set.allows(falling?3:1)) {
             windup=0;
@@ -112,6 +126,7 @@ public final class Echo implements ModInitializer {
     }
     void dismiss(ServerPlayerEntity p) {
         effects.reset(p);
+        powers.reset();
         type=null;
         auto=false;
         combo=null;
@@ -119,11 +134,31 @@ public final class Echo implements ModInitializer {
         focusTicks=0;
         windup=recovery=0;
         castWorld=null;
+        marks=NO_MARKS;
+        changeSet(p,ArmorSet.resolve(p,preferred));
         sync(p,-1,0);
+    }
+    private void cycle(ServerPlayerEntity p) {
+        var options=ArmorSet.candidates(p);
+        if(options.size()<2) {
+            say(p,options.isEmpty()?"穿戴两件同材质盔甲或装备特殊单件":"当前仅可选择 "+set.aspect().name);
+            return;
+        }
+        int i=(options.indexOf(set.aspect())+1)%options.size();
+        Aspect choice=options.get(i);
+        preferred=choice.special()?choice:null;
+        if(type!=null) dismiss(p);
+        else {
+            changeSet(p,ArmorSet.resolve(p,preferred));
+            send(p,p,-1,0);
+        }
+        say(p,"已选择 "+choice.name+" · "+(i+1)+"/"+options.size()+" · 可召唤");
+        sound(p,SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME,1.4f);
     }
     void input(ServerPlayerEntity p,int key) {
         updateEquipment(p);
         if(!p.isAlive() || p.isSpectator()) return;
+        if(key==6) {cycle(p);return;}
         if(key==0) {
             if(type!=null) {
                 dismiss(p);
@@ -132,13 +167,14 @@ public final class Echo implements ModInitializer {
             }
             if(summonDelay>0) return;
             if(!set.allows(0)) {
-                say(p,set.aspect()==null?"请穿戴至少两件同材质盔甲":
+                say(p,set.aspect()==null?"穿戴两件同材质盔甲或装备特殊单件":
                     set.aspect().name+" · "+set.passive().label+"，再穿一件同材质盔甲即可召唤");
                 return;
             }
             type=set.aspect();
             summonDelay=12;
-            effects.refresh(p,set);
+            if(type.special()) powers.world=p.getServerWorld();
+            else effects.refresh(p,set);
             observedAttack=p.getLastAttackTime();
             xp=Mastery.get(p).train(p,type,0);
             sound(p,SoundEvents.BLOCK_BEACON_ACTIVATE,1.7f);
@@ -166,9 +202,12 @@ public final class Echo implements ModInitializer {
         boolean heavy=type==Aspect.IRON && (slot==1 || slot==3);
         // Deduct first so a kill during the cast can restore SP even at full charge.
         sp-=cost;
+        marks=NO_MARKS;
         int target=heavy?0:Combat.cast(p,this,slot,false);
+        if(type==null) return;
         if(target<0) {
             restore(cost);
+            if(type.special()) {say(p,powers.failure);return;}
             String reach=effects.trims.rangeText(slot==0?type.range:7);
             say(p,slot==0?"请瞄准 "+reach+" 格内可见的敌怪":
                 type==Aspect.ASH && slot==1?"正前方 "+reach+" 格内没有可见敌怪":
@@ -220,6 +259,8 @@ public final class Echo implements ModInitializer {
         if(killDelay>0) killDelay--;
         if(p.age%4==0 && sp<100) sp++;
         updateEquipment(p);
+        if(type==null) return;
+        if(type.special()) powers.tick(p,this);
         if(type==null) return;
         if(p.age%20==0) restore(effects.trims.regeneration());
         effects.counter(p,this);
@@ -283,10 +324,12 @@ public final class Echo implements ModInitializer {
           .writeByte(xp).writeByte(sp).writeByte(animation).writeInt(target);
         for(int delay:cd) b.writeShort(delay);
         if(animation>=5) b.writeDouble(p.getX()).writeDouble(p.getY()).writeDouble(p.getZ());
-        b.writeIntArray(animation>=1 && animation<=3 && type!=Aspect.IRON?marks:NO_MARKS);
+        b.writeIntArray(animation>=0 && animation<=3 && type!=Aspect.IRON?marks:NO_MARKS);
         // All observers need the visible pieces, their trims and the soul trail.
         b.writeByte(set.mask()).writeInt(effects.trims.code()).writeByte(effects.gear.soul());
+        if(type!=null && type.special()) powers.write(b);
         if(to==p) {
+            b.writeByte(preferred==null?-1:preferred.ordinal());
             effects.gear.write(b);
             b.writeByte(effects.diveDelay);
         }

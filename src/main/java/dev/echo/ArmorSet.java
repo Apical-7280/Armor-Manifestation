@@ -1,6 +1,8 @@
 package dev.echo;
 
 import java.util.UUID;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.entity.attribute.EntityAttribute;
 import net.minecraft.entity.attribute.EntityAttributeModifier;
 import net.minecraft.entity.attribute.EntityAttributeModifier.Operation;
@@ -39,11 +41,30 @@ record ArmorSet(Aspect aspect,int mask) {
         return best==null?EMPTY:new ArmorSet(best,bestMask);
     }
 
-    int pieces() {return Integer.bitCount(mask);}
+    // A special item is its own loadout. Mask zero deliberately excludes all
+    // armor enchantments, trims and passives, including those on a turtle shell.
+    static ArmorSet resolve(PlayerEntity p,Aspect preference) {
+        if(!p.isAlive() || p.isSpectator()) return EMPTY;
+        if(preference!=null && preference.equipped(p)) return new ArmorSet(preference,0);
+        ArmorSet armor=worn(p);
+        if(armor.allows(0)) return armor;
+        for(Aspect a:Aspect.ALL) if(a.equipped(p)) return new ArmorSet(a,0);
+        return armor;
+    }
+    static List<Aspect> candidates(PlayerEntity p) {
+        List<Aspect> options=new ArrayList<>();
+        ArmorSet armor=worn(p);
+        if(armor.allows(0)) options.add(armor.aspect());
+        for(Aspect a:Aspect.ALL) if(a.equipped(p)) options.add(a);
+        return options;
+    }
+    boolean special() {return aspect!=null && aspect.special();}
+    int pieces() {return special()?1:Integer.bitCount(mask);}
     boolean includes(int slot) {return (mask & 1<<slot)!=0;}
     static int required(int skill) {return REQUIRED[skill];}
-    boolean allows(int skill) {return pieces()>=required(skill);}
+    boolean allows(int skill) {return special() || pieces()>=required(skill);}
     String stage() {
+        if(special()) return "单件显现";
         return switch(pieces()) {
             case 1 -> "被动";
             case 2 -> "局部显现";
@@ -84,6 +105,7 @@ record ArmorSet(Aspect aspect,int mask) {
             case GOLD -> Passive.LUCK;
             case GEM -> Passive.HARD;
             case ASH -> Passive.HEAVY;
+            default -> throw new IllegalStateException("Only armor sets have passive attributes");
         };
     }
 }

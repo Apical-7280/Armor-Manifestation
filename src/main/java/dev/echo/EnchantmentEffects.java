@@ -120,6 +120,7 @@ public final class EnchantmentEffects {
     public static boolean intercept(ServerPlayerEntity p,ProjectileEntity projectile) {
         Entity owner=projectile.getOwner();
         if(!(owner instanceof Monster) || p.isTeammate(owner) || projectile.isRemoved()) return false;
+        if(SpecialGuard.intercept(p,projectile)) return true;
         Echo e=active(p);
         if(e==null || e.effects.gear.projectile()==0 ||
                 p.getRandom().nextInt(100)>=e.effects.gear.interceptPercent()) return false;
@@ -128,7 +129,7 @@ public final class EnchantmentEffects {
         return true;
     }
 
-    private static void shield(ServerPlayerEntity p,Echo e,Vec3d from) {
+    static void shield(ServerPlayerEntity p,Echo e,Vec3d from) {
         Vec3d center=p.getBoundingBox().getCenter();
         Vec3d point=center.add(from.subtract(center).normalize().multiply(.72));
         var w=p.getServerWorld();

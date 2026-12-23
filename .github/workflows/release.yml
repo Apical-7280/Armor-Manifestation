@@ -73,4 +73,4 @@ jobs:
         run: |
           gh release create "$TAG" "$JAR" --verify-tag --generate-notes \
             --title "甲胄回响 $TAG · Fabric $MC" \
-            --notes "请安装 Minecraft Java 版 $MC、Fabric Loader 和匹配的 Fabric API。将下方模组 JAR 放入 mods 文件夹，升级时先移出旧版并同步更新客户端与服务器。穿戴两件同材质盔甲后按 R 召唤，三件解锁 X、C，四件解锁 V。按 K 查看共鸣、附魔与纹饰。"
+            --notes "请安装 Minecraft Java 版 $MC、Fabric Loader 和匹配的 Fabric API。将下方模组 JAR 放入 mods 文件夹，升级时先移出旧版并同步更新客户端与服务器。穿戴两件同材质盔甲，或装备鞘翅、海龟壳、雕刻南瓜、龙首、骷髅头颅、凋灵骷髅头颅、不死图腾或盾牌。按 B 切换，R 召唤或收回，K 查看详情。一次只启用一个替身。命运守卫的 V 成功救下同队玩家时会消耗手中一个图腾。"

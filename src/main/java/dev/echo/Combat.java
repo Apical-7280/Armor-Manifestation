@@ -59,7 +59,7 @@ final class Combat {
             w.spawnParticles(d,v.x,v.y,v.z,1,.025,.025,.025,0);
         }
     }
-    private static boolean deal(ServerPlayerEntity p,LivingEntity m,Echo e,float amount) {
+    static boolean deal(ServerPlayerEntity p,LivingEntity m,Echo e,float amount) {
         if(!m.damage(p.getDamageSources().playerAttack(p),amount)) return false;
         e.effects.strike(p);
         return true;
@@ -210,6 +210,7 @@ final class Combat {
                 } else buff(m,StatusEffects.SLOWNESS,25,0);
             }
             case ASH -> burn(m,2);
+            default -> SpecialPowers.basic(p,a,m);
         }
         e.effects.frost(p,m);
         conduct(p,e,m);
@@ -220,12 +221,14 @@ final class Combat {
             case GOLD -> SoundEvents.BLOCK_BELL_USE;
             case GEM -> SoundEvents.BLOCK_AMETHYST_BLOCK_HIT;
             case ASH -> SoundEvents.ITEM_FIRECHARGE_USE;
+            default -> SpecialPowers.sound(a);
         },1.45f);
         e.restore((auto?3:5)+(a==Aspect.GOLD?2:0));
     }
     static int cast(ServerPlayerEntity p,Echo e,int slot,boolean auto) {
         Aspect a=e.type;
         if(a==null || !e.set.allows(slot)) return -1;
+        if(a.special() && !auto) return e.powers.cast(p,e,slot);
         ServerWorld w=p.getServerWorld();
         int rank=Aspect.tier(e.xp);
         Trims trims=e.effects.trims;
@@ -357,6 +360,7 @@ final class Combat {
             case GEM -> SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME;
             case ASH -> SoundEvents.ENTITY_BLAZE_SHOOT;
             case IRON -> SoundEvents.BLOCK_ANVIL_LAND;
+            default -> throw new IllegalStateException();
         },slot==3?.72f:1.2f);
         if(slot==3) Echo.sound(p,SoundEvents.BLOCK_RESPAWN_ANCHOR_CHARGE,.7f);
         return 0;

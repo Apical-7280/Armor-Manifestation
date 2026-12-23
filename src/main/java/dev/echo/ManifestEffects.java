@@ -6,7 +6,7 @@ import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
-// Camera-relative spell geometry shared by the five non-mechanical rigs.
+// Camera-relative spell geometry shared by the non-mechanical rigs.
 abstract class ManifestEffects extends TrimmedSpirit {
     final WorldRenderContext ctx;
     static final int MINT=0x76ffc4, PINE=0x175646, HIDE=0x98532e, COPPER=0xe69448,

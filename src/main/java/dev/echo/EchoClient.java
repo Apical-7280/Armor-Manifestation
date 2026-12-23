@@ -16,7 +16,8 @@ import org.lwjgl.glfw.GLFW;
 
 public final class EchoClient implements ClientModInitializer {
     static final Map<Integer,View> views=new HashMap<>();
-    static final KeyBinding[] keys=new KeyBinding[7];
+    static final KeyBinding[] keys=new KeyBinding[8];
+    static Aspect preferred;
     static boolean detail;
     static int clock;
     static class View {
@@ -29,6 +30,9 @@ public final class EchoClient implements ClientModInitializer {
         int impactStart;
         boolean ultimate;
         int[] cd;
+        int[] duration;
+        Vec3d anchor;
+        int remaining(int slot) {return duration==null?0:Math.max(0,duration[slot]-(clock-last));}
         int[] marks=new int[0];
         ArmorEnchants gear=ArmorEnchants.NONE;
         int soul,diveDelay;
@@ -42,7 +46,7 @@ public final class EchoClient implements ClientModInitializer {
     }
     @Override public void onInitializeClient() {
         int[] codes={GLFW.GLFW_KEY_R,GLFW.GLFW_KEY_G,GLFW.GLFW_KEY_Z,GLFW.GLFW_KEY_X,
-                     GLFW.GLFW_KEY_C,GLFW.GLFW_KEY_V,GLFW.GLFW_KEY_K};
+                     GLFW.GLFW_KEY_C,GLFW.GLFW_KEY_V,GLFW.GLFW_KEY_K,GLFW.GLFW_KEY_B};
         for(int i=0;i<codes.length;i++) keys[i]=KeyBindingHelper.registerKeyBinding(
             new KeyBinding("key.armor_echo."+i,InputUtil.Type.KEYSYM,codes[i],"category.armor_echo"));
         ClientPlayNetworking.registerGlobalReceiver(Echo.STATE,(client,handler,b,response)->{
@@ -55,12 +59,21 @@ public final class EchoClient implements ClientModInitializer {
             int mask=b.readUnsignedByte() & 15;
             Trims trims=new Trims(b.readInt());
             int soul=b.readUnsignedByte();
-            ArmorEnchants gear=b.isReadable()?ArmorEnchants.read(b):ArmorEnchants.NONE;
-            int diveDelay=b.isReadable()?b.readUnsignedByte():0;
+            Aspect a=type>=0 && type<Aspect.ALL.length?Aspect.ALL[type]:null;
+            boolean special=a!=null && a.special();
+            int[] duration=special?new int[]{b.readShort(),b.readShort(),b.readShort(),b.readShort()}:null;
+            Vec3d anchor=special && b.readBoolean()?new Vec3d(b.readDouble(),b.readDouble(),b.readDouble()):null;
+            boolean owner=b.isReadable();
+            int selected=owner?b.readByte():-1;
+            ArmorEnchants gear=owner?ArmorEnchants.read(b):ArmorEnchants.NONE;
+            int diveDelay=owner?b.readUnsignedByte():0;
             client.execute(()->{
-                if(type<0 || type>=Aspect.values().length || Integer.bitCount(mask)<2) {views.remove(id);return;}
+                if(owner) preferred=selected>=0 && selected<Aspect.ALL.length?Aspect.ALL[selected]:null;
+                if(a==null || !special && Integer.bitCount(mask)<2) {views.remove(id);return;}
+                if(views.containsKey(id) && views.get(id).a!=a) views.remove(id);
                 View v=views.computeIfAbsent(id,k->new View());
-                v.a=Aspect.values()[type]; v.auto=auto; v.xp=xp; v.sp=sp; v.cd=cd; v.last=clock;
+                v.a=a; v.auto=auto; v.xp=xp; v.sp=sp; v.cd=cd; v.last=clock;
+                v.duration=duration; v.anchor=anchor;
                 v.set=new ArmorSet(v.a,mask); v.trims=trims;
                 if(v.soul!=soul) Arrays.fill(v.trail,null);
                 v.soul=soul; v.gear=gear; v.diveDelay=diveDelay;
@@ -80,7 +93,7 @@ public final class EchoClient implements ClientModInitializer {
                 } else if(action>=0) {v.basic=false; v.action=action; v.start=clock; v.target=target; v.marks=marks;}
             });
         });
-        ClientPlayConnectionEvents.DISCONNECT.register((h,c)->{views.clear(); detail=false;});
+        ClientPlayConnectionEvents.DISCONNECT.register((h,c)->{views.clear(); detail=false; preferred=null;});
         ClientTickEvents.END_CLIENT_TICK.register(c->{
             if(c.isPaused()) return;
             clock++;
@@ -97,7 +110,7 @@ public final class EchoClient implements ClientModInitializer {
                     continue;
                 }
                 var buf=PacketByteBufs.create();
-                buf.writeByte(i);
+                buf.writeByte(i==7?6:i);
                 ClientPlayNetworking.send(Echo.INPUT,buf);
             }
         });
@@ -106,16 +119,16 @@ public final class EchoClient implements ClientModInitializer {
             var client=MinecraftClient.getInstance();
             for(var p:ctx.world().getPlayers()) {
                 View v=views.get(p.getId());
-                if(v==null || p.isInvisibleTo(client.player) || p.isSpectator()) continue;
+                if(v==null || p.isSpectator()) continue;
+                boolean hidden=p.isInvisibleTo(client.player);
+                if(hidden && v.a!=Aspect.MASK) continue;
                 Vec3d pos=p.getLerpedPos(ctx.tickDelta()).subtract(ctx.camera().getPos());
                 if(pos.lengthSquared()>64*64) continue;
-                if(v.a==Aspect.IRON) {
-                    new IronSpirit(ctx).render(p,pos,v,clock+ctx.tickDelta(),
-                        p==client.getCameraEntity() && client.options.getPerspective().isFirstPerson());
-                    continue;
-                }
-                new Manifest(ctx).draw(p,pos,v,clock+ctx.tickDelta(),
-                    p==client.getCameraEntity() && client.options.getPerspective().isFirstPerson());
+                boolean first=p==client.getCameraEntity() && client.options.getPerspective().isFirstPerson();
+                float t=clock+ctx.tickDelta();
+                if(v.a.special()) new SpecialSpirit(ctx).draw(p,pos,v,t,first,hidden);
+                else if(v.a==Aspect.IRON) new IronSpirit(ctx).render(p,pos,v,t,first);
+                else new Manifest(ctx).draw(p,pos,v,t,first);
             }
         });
     }

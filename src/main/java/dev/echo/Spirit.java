@@ -26,7 +26,7 @@ class Spirit {
     static final int[][] FACES={{4,5,7,6},{1,0,2,3},{0,4,6,2},{5,1,3,7},{2,6,7,3},{0,1,5,4}};
     static final int[] SHADE={255,206,208,233,255,161};
 
-    // One small texture for all six rigs. Top left is a stepped, hand-edged
+    // One small texture for all rigs. Top left is a stepped, hand-edged
     // surface, top right is solid white, bottom right is a soft pool of light.
     private static Identifier makeAtlas() {
         NativeImage image=new NativeImage(64,64,false);
